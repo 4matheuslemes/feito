@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { FeitoMark } from "@/components/feito-mark";
 import {
-  ArrowBackIcon,
   CheckIcon,
   LogoutIcon,
   SettingsIcon,
@@ -20,14 +18,10 @@ const THEME_OPTIONS = [
 ] as const;
 
 export function AppHeader() {
-  const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
-
-  const isMainTab = pathname === "/" || pathname === "/agenda";
-  const screenTitle = pathname === "/criar" ? "Criar" : "Feito";
 
   useEffect(() => {
     if (!open) return;
@@ -49,23 +43,10 @@ export function AppHeader() {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between bg-surface px-4 text-on-surface">
-      {isMainTab ? (
-        <div className="flex items-center gap-3">
-          <FeitoMark size={24} className="text-primary" />
-          <span className="type-title-large text-on-surface">Feito</span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1">
-          <Link
-            href="/"
-            aria-label="Voltar"
-            className="state-layer -ml-2 flex size-12 items-center justify-center rounded-full text-on-surface"
-          >
-            <ArrowBackIcon size={24} />
-          </Link>
-          <span className="type-title-large text-on-surface">{screenTitle}</span>
-        </div>
-      )}
+      <div className="flex items-center gap-3">
+        <FeitoMark size={24} className="text-primary" />
+        <span className="type-title-large text-on-surface">Feito</span>
+      </div>
 
       <div className="-mr-2">
         <button

@@ -283,6 +283,13 @@ summary {
     opacity 150ms var(--md-ease-standard);
 }
 
+/* Transição da barra flutuante (exceção contain: layout, 250ms com mola de seleção) */
+.m3-floating-bar {
+  transition:
+    width 250ms var(--md-ease-spring),
+    background-color 250ms var(--md-ease-standard);
+}
+
 /* Transição do botão flutuante estendido */
 .m3-fab {
   transition:
@@ -351,6 +358,7 @@ summary {
   .m3-check-path,
   .m3-check-circle[data-checked="true"] .m3-check-path,
   .m3-nav-pill,
+  .m3-floating-bar,
   .m3-fab,
   .m3-fab-label {
     transition: none !important;

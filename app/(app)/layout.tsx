@@ -1,5 +1,5 @@
 import { AppHeader } from "@/components/app-header";
-import { Fab } from "@/components/fab";
+import { FloatingNav } from "@/components/floating-nav";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -8,7 +8,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1 px-4 pt-2 pb-[calc(104px+env(safe-area-inset-bottom))]">
         {children}
       </main>
-      <Fab />
+      <FloatingNav />
     </div>
   );
 }

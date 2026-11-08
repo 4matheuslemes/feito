@@ -265,76 +265,83 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const textHasValue = text.length > 0;
 
   return (
-    <div className="pt-2">
+    <div className="space-y-3">
+      <header className="pb-2">
+        <h1 className="type-headline-medium text-on-surface">Criar</h1>
+        <p className="type-body-medium mt-0.5 text-on-surface-variant">
+          Escreva o que precisa fazer e confira antes de salvar.
+        </p>
+      </header>
+
       {phase === "input" && (
-        <section className="space-y-4">
-          <div>
-            {/* Campo de contorno de várias linhas com rótulo flutuante (item 7 e 8) */}
-            <div className="relative">
-              <textarea
-                id="texto"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                maxLength={500}
-                rows={5}
-                placeholder="Ex.: exercício 3x por semana até 31/12, pagar a conta de luz dia 10"
-                className={`peer type-body-large w-full resize-none rounded-xs border border-outline bg-transparent px-4 py-4 text-on-surface focus:border-2 focus:border-primary focus:px-[15px] focus:py-[15px] focus:outline-none ${
-                  textHasValue
-                    ? "placeholder:text-on-surface-variant/60"
-                    : "placeholder:text-transparent focus:placeholder:text-on-surface-variant/60"
-                }`}
-              />
-              <label
-                htmlFor="texto"
-                className={`pointer-events-none absolute bg-surface px-1 transition-all duration-150 ${
-                  textHasValue
-                    ? "type-body-small -top-2 left-3 text-on-surface-variant peer-focus:text-primary"
-                    : "type-body-large top-4 left-3 text-on-surface-variant peer-focus:-top-2 peer-focus:text-[12px] peer-focus:leading-4 peer-focus:tracking-[0.4px] peer-focus:text-primary"
-                }`}
-              >
-                O que você precisa fazer?
-              </label>
-            </div>
-
-            <div className="mt-1.5 flex items-start justify-between gap-4 px-4">
-              <p className="type-body-small text-on-surface-variant">
-                Evite dados sensíveis (números de conta, saldos, documentos). O
-                texto é enviado a um serviço de IA externo para ser interpretado.
-              </p>
-              <span className="type-body-small shrink-0 text-on-surface-variant tabular-nums">
-                {text.length}/500
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={interpret}
-            disabled={interpreting || text.trim() === ""}
-            className="flex min-h-12 w-full items-center justify-center py-1 disabled:pointer-events-none"
-          >
-            <span
-              className={`state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full px-6 ${
-                interpreting || text.trim() === ""
-                  ? "bg-on-surface/12 text-on-surface/38"
-                  : "bg-primary text-on-primary"
+        <section className="rounded-lg bg-surface-container-low p-4 text-on-surface">
+          {/* Campo de contorno de várias linhas com rótulo flutuante */}
+          <div className="relative mt-1">
+            <textarea
+              id="texto"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={500}
+              rows={5}
+              placeholder="Ex.: exercício 3x por semana até 31/12, pagar a conta de luz dia 10"
+              className={`peer type-body-large w-full resize-none rounded-xs border border-outline bg-transparent px-4 py-4 text-on-surface focus:border-2 focus:border-primary focus:px-[15px] focus:py-[15px] focus:outline-none ${
+                textHasValue
+                  ? "placeholder:text-on-surface-variant/60"
+                  : "placeholder:text-transparent focus:placeholder:text-on-surface-variant/60"
+              }`}
+            />
+            <label
+              htmlFor="texto"
+              className={`pointer-events-none absolute bg-surface-container-low px-1 transition-all duration-150 ${
+                textHasValue
+                  ? "type-body-small -top-2 left-3 text-on-surface-variant peer-focus:text-primary"
+                  : "type-body-large top-4 left-3 text-on-surface-variant peer-focus:-top-2 peer-focus:text-[12px] peer-focus:leading-4 peer-focus:tracking-[0.4px] peer-focus:text-primary"
               }`}
             >
-              {interpreting ? (
-                <>
-                  <M3Spinner />
-                  <span>Interpretando…</span>
-                </>
-              ) : (
-                <span>Interpretar</span>
-              )}
+              O que você precisa fazer?
+            </label>
+          </div>
+
+          <div className="mt-1.5 flex items-start justify-between gap-4 px-4">
+            <p className="type-body-small text-on-surface-variant">
+              Evite dados sensíveis (números de conta, saldos, documentos). O
+              texto é enviado a um serviço de IA externo para ser interpretado.
+            </p>
+            <span className="type-body-small shrink-0 text-on-surface-variant tabular-nums">
+              {text.length}/500
             </span>
-          </button>
+          </div>
+
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={interpret}
+              disabled={interpreting || text.trim() === ""}
+              className="flex min-h-12 w-full items-center justify-center py-1 disabled:pointer-events-none"
+            >
+              <span
+                className={`state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full px-6 ${
+                  interpreting || text.trim() === ""
+                    ? "bg-on-surface/12 text-on-surface/38"
+                    : "bg-primary text-on-primary"
+                }`}
+              >
+                {interpreting ? (
+                  <>
+                    <M3Spinner />
+                    <span>Interpretando…</span>
+                  </>
+                ) : (
+                  <span>Interpretar</span>
+                )}
+              </span>
+            </button>
+          </div>
         </section>
       )}
 
       {phase === "preview" && (
-        <section className="space-y-3 pb-24">
+        <section className="space-y-3">
           {aiError && (
             <div
               role="alert"
@@ -353,7 +360,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           )}
 
           {drafts.length === 0 && (
-            <div className="rounded-lg bg-surface-container-low p-6 text-center">
+            <div className="rounded-lg bg-surface-container-low p-4 text-center">
               <p className="type-body-medium text-on-surface-variant">
                 Nenhum item. Adicione um item ou comece de novo.
               </p>
@@ -398,7 +405,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     </label>
                   </div>
 
-                  {/* Botão segmentado "Única | Semanal" (40px visuais, alvo 48px, contorno 1px outline, ativo secondary-container com visto 18px) */}
+                  {/* Botão segmentado "Única | Semanal" */}
                   <div
                     className="mt-3 py-1"
                     role="group"
@@ -575,7 +582,27 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
             })}
           </ul>
 
+          {/* Cartão de resumo com o total */}
+          {allDates.length > 0 && !hasError && (
+            <div className="rounded-lg bg-surface-container-low p-4 text-on-surface">
+              <p className="type-title-medium text-on-surface">Total</p>
+              <p className="type-body-medium mt-1 text-on-surface-variant tabular-nums">
+                {summarize(allDates)}.
+              </p>
+            </div>
+          )}
+
+          {saveError && (
+            <div
+              role="alert"
+              className="type-body-medium flex min-h-12 items-center rounded-lg bg-error-container p-4 text-on-error-container"
+            >
+              {saveError}
+            </div>
+          )}
+
           <div className="flex flex-col gap-1 pt-1">
+            {/* Botão tonal "Adicionar item" */}
             <button
               type="button"
               onClick={() =>
@@ -583,12 +610,13 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
               }
               className="flex min-h-12 w-full items-center justify-center py-1"
             >
-              <span className="state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full border border-outline px-6 text-primary">
+              <span className="state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full bg-secondary-container px-6 text-on-secondary-container">
                 <AddIcon size={20} />
                 <span>Adicionar item</span>
               </span>
             </button>
 
+            {/* Botão de texto "Voltar e editar o texto" */}
             <button
               type="button"
               onClick={startOver}
@@ -603,50 +631,31 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                 Voltar e editar o texto
               </span>
             </button>
-          </div>
 
-          {allDates.length > 0 && !hasError && (
-            <p className="type-body-medium px-1 text-center text-on-surface-variant tabular-nums">
-              Total: {summarize(allDates)}.
-            </p>
-          )}
-
-          {saveError && (
-            <div
-              role="alert"
-              className="type-body-medium flex min-h-12 items-center rounded-xs bg-error-container px-4 py-3 text-on-error-container"
+            {/* "Confirmar e salvar" como botão preenchido de largura total no fim do conteúdo (não fixo) */}
+            <button
+              type="button"
+              onClick={save}
+              disabled={!canSave}
+              className="flex min-h-12 w-full items-center justify-center py-1 disabled:pointer-events-none"
             >
-              {saveError}
-            </div>
-          )}
-
-          {/* "Confirmar e salvar" como botão preenchido fixo na base da tela (16px de margem e área segura) */}
-          <div className="fixed inset-x-0 bottom-0 z-30 bg-surface px-4 pt-2 pb-[calc(16px+env(safe-area-inset-bottom))]">
-            <div className="mx-auto max-w-[600px]">
-              <button
-                type="button"
-                onClick={save}
-                disabled={!canSave}
-                className="flex min-h-12 w-full items-center justify-center py-1 disabled:pointer-events-none"
+              <span
+                className={`state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full px-6 ${
+                  !canSave
+                    ? "bg-on-surface/12 text-on-surface/38"
+                    : "bg-primary text-on-primary"
+                }`}
               >
-                <span
-                  className={`state-layer type-label-large flex h-10 w-full items-center justify-center gap-2 rounded-full px-6 ${
-                    !canSave
-                      ? "bg-on-surface/12 text-on-surface/38"
-                      : "bg-primary text-on-primary"
-                  }`}
-                >
-                  {saving ? (
-                    <>
-                      <M3Spinner />
-                      <span>Salvando…</span>
-                    </>
-                  ) : (
-                    <span>Confirmar e salvar</span>
-                  )}
-                </span>
-              </button>
-            </div>
+                {saving ? (
+                  <>
+                    <M3Spinner />
+                    <span>Salvando…</span>
+                  </>
+                ) : (
+                  <span>Confirmar e salvar</span>
+                )}
+              </span>
+            </button>
           </div>
         </section>
       )}

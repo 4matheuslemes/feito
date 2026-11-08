@@ -51,7 +51,7 @@ Use SEMPRE os papéis de cor, nunca valores soltos. Tema por `next-themes` com `
 
 No Tailwind v4, exponha cada papel como cor do tema (`@theme inline { --color-primary: var(--md-primary); --color-on-primary: var(--md-on-primary); ... }`, o mesmo para todos os papéis acima) para usar classes como `bg-primary`, `text-on-surface`, `bg-surface-container-low`.
 
-Regras: hierarquia por TOM (superfícies mais ou menos elevadas), não por sombra. Destaque principal em `primary` e `primary-container`; `secondary-container` para seleção (itens do menu flutuante, segmento ativo); `error` só para erro e exclusão; `tertiary` não é usado.
+Regras: hierarquia por TOM (superfícies mais ou menos elevadas), não por sombra. Destaque principal em `primary` e `primary-container`; `secondary-container` para seleção (destino ativo da barra flutuante, segmento ativo); `error` só para erro e exclusão; `tertiary` não é usado.
 
 ## 2. Camadas de estado (state layers)
 
@@ -59,7 +59,7 @@ Todo elemento interativo tem uma camada sobreposta na cor do conteúdo: hover 8%
 
 ## 3. Forma (escala de cantos)
 
-extra-small 4px, small 8px, medium 12px, large 16px, extra-large 28px, full (pílula/círculo). Atribuição: botões, itens do menu flutuante e segmentos = full; campos de texto = extra-small no contorno; cartões de grupo = large (16px); botão flutuante estendido = large (16px); folha inferior = extra-large no topo; diálogo = extra-large; aviso (snackbar) = extra-small. Sem outras formas.
+extra-small 4px, small 8px, medium 12px, large 16px, extra-large 28px, full (pílula/círculo). Atribuição: botões, barra flutuante, botão Criar e segmentos = full; campos de texto = extra-small no contorno; cartões de grupo = large (16px); folha inferior = extra-large no topo; diálogo = extra-large; aviso (snackbar) = extra-small. Sem outras formas.
 
 ## 4. Tipografia
 
@@ -82,21 +82,21 @@ Frases em sentence case (só a primeira letra maiúscula). Números e contagens 
 
 ## 5. Elevação
 
-Tonal, por padrão. Só dois casos usam sombra: botão flutuante e aviso (snackbar) → `box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30)`. Folha inferior e diálogo: sem sombra, com a cor de superfície mais alta (`surface-container-high`) e o scrim `rgba(0,0,0,.32)` por trás.
+Tonal, por padrão. Só dois casos usam sombra: barra flutuante / botão Criar e aviso (snackbar) → `box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30)`. Folha inferior e diálogo: sem sombra, com a cor de superfície mais alta (`surface-container-high`) e o scrim `rgba(0,0,0,.32)` por trás.
 
 ## 6. Movimento
 
-Curvas: padrão `cubic-bezier(0.2, 0, 0, 1)` 250ms; entrada `cubic-bezier(0.05, 0.7, 0.1, 1)` 350ms; saída `cubic-bezier(0.3, 0, 0.8, 0.15)` 150ms; seleção com leve mola `cubic-bezier(0.34, 1.56, 0.64, 1)` 300ms (usada em: abrir o menu flutuante, marcar item, botão flutuante ao pressionar). Só `transform`, `opacity` e troca de cor. Nada acima de 350ms. Com `prefers-reduced-motion`, troca instantânea. Sem animações de entrada ao carregar telas.
+Curvas: padrão `cubic-bezier(0.2, 0, 0, 1)` 250ms; entrada `cubic-bezier(0.05, 0.7, 0.1, 1)` 350ms; saída `cubic-bezier(0.3, 0, 0.8, 0.15)` 150ms; seleção com leve mola `cubic-bezier(0.34, 1.56, 0.64, 1)` 300ms (usada em: recolher/expandir a barra flutuante, marcar item, botão flutuante ao pressionar). Só `transform`, `opacity` e troca de cor. Nada acima de 350ms. Com `prefers-reduced-motion`, troca instantânea. Sem animações de entrada ao carregar telas.
 
 ## 7. Componentes (medidas)
 
-- **Barra superior (top app bar), tamanho pequeno:** 64px, fundo `surface`, título em title-large, à esquerda o símbolo do Feito (visto, 24px, `primary`) + nome "Feito" na Home e na Agenda; nas demais telas, seta de voltar (ícone de 48px) + título. À direita, botão de ícone de 48px (engrenagem) que abre uma folha com o tema (Automático, Claro, Escuro, como três opções de lista com marca de seleção) e "Sair".
-- **Menu flutuante (FAB menu, Material 3 Expressive):**
-  - **Botão fechado:** FAB estendido de 56px, canto large (16px), fundo `primary-container`, conteúdo `on-primary-container`, sombra do item 5, fixo no canto inferior direito, 16px da borda mais a área segura (`env(safe-area-inset-*)`). Mostra o ícone do destino ATUAL (casinha na Home, calendário na Agenda) e o nome da tela em label-large. Ao rolar a página para baixo, recolhe para só o ícone; ao rolar para cima ou no topo da página, volta ao estendido.
-  - **Ao tocar:** o botão vira o estado aberto (fundo `primary`, conteúdo `on-primary`, ícone de fechar) e três itens sobem acima dele, empilhados, com 8px entre eles. Ordem de cima para baixo: Home, Agenda, Criar (Criar fica mais perto do botão). Cada item: 56px de altura, canto full, ícone de 24px + rótulo em label-large, fundo `secondary-container` e conteúdo `on-secondary-container`; o item do destino atual usa fundo `primary` e conteúdo `on-primary`. Os itens são links do `next/link` (prefetch) para `"/"`, `"/agenda"` e `"/criar"`.
-  - **Fundo escurecido:** scrim `rgba(0,0,0,.32)` cobrindo a tela inteira atrás do botão e dos itens. Tocar no scrim fecha o menu. Fecha também ao apertar Esc, escolher um item ou mudar a rota (`pathname`).
-  - **Animação:** abrir com os itens entrando do botão para cima, escalonados de 40ms em 40ms, `translateY(8px)` para `0` e `opacity` `0` para `1`, 250ms com a curva de seleção com mola; fechar em 150ms com a curva de saída. Só `transform` e `opacity`. Com `prefers-reduced-motion`, aparece e some instantaneamente.
-  - **Acessibilidade:** o botão tem `aria-expanded` e `aria-haspopup="menu"`, e `aria-label` `"Abrir menu"` / `"Fechar menu"`; o contêiner dos itens tem `role="menu"` e cada item `role="menuitem"`; ao abrir, o foco vai para o primeiro item; ao fechar, volta para o botão; setas para cima e para baixo movem o foco entre os itens; Tab não escapa do menu aberto. Alvos de toque de pelo menos 48px. O botão e o menu NÃO aparecem na rota `/criar`.
+- **Barra superior (top app bar), tamanho pequeno:** 64px, fundo `surface`, título em title-large, à esquerda o símbolo do Feito (visto, 24px, `primary`) + nome "Feito". À direita, botão de ícone de 48px (engrenagem) que abre uma folha com o tema (Automático, Claro, Escuro, como três opções de lista com marca de seleção) e "Sair".
+- **Barra flutuante e botão Criar:** fixos na base, numa linha com 16px de margem lateral e 16px (mais a área segura) da borda inferior, alinhados com justify-between, altura de 64px.
+  - Barra de destinos (à esquerda): contêiner em pílula, surface-container-high, sombra do item 5, padding de 8px, com dois destinos: Home e Agenda. Destino ativo: pílula de 48px de altura em secondary-container com ícone preenchido de 24px e rótulo em label-large (on-secondary-container). Destino inativo: botão de 48x48px só com ícone de contorno em on-surface-variant. Tocar navega direto (next/link com prefetch).
+  - Ao rolar para baixo (mais de 24px acumulados e fora do topo), a barra recolhe para um único círculo de 64px com o ícone preenchido do destino ativo, em secondary-container; o rótulo e o destino inativo somem com opacity e a largura anima em 250ms com a mola de seleção. Ao rolar para cima, ao chegar ao topo ou ao tocar no círculo recolhido, expande de novo.
+  - Botão Criar (à direita, separado, sempre visível, nunca recolhe): FAB estendido de 64px de altura, canto full, primary com on-primary, ícone de mais e rótulo "Criar" em label-large, sombra do item 5. Na rota /criar fica no estado ativo (primary-container com on-primary-container), sem navegar, com aria-current="page"; nessa rota, os dois destinos da barra aparecem como inativos (só ícones) e a barra NÃO recolhe.
+  - Enquanto um campo de texto estiver em foco (teclado aberto), a barra e o botão ficam ocultos e reaparecem ao sair do campo.
+  - Exceção à regra de animação: a largura da barra pode ser animada, pois o elemento é fixo e isolado (contain: layout).
 - **Cartão de grupo (um por dia):** fundo `surface-container-low`, canto large (16px), margem lateral de 16px, 12px entre cartões. O cartão de HOJE usa `primary-container` com texto `on-primary-container`. Cabeçalho do grupo: title-medium + contagem ("1 de 2") em body-small `on-surface-variant`.
 - **Item de lista:** altura mínima de 56px, padding 16px, separador de 1px `outline-variant` com recuo de 16px. Esquerda: seleção circular; centro: título (body-large); direita: botão de ícone "mais" de 48px.
 - **Seleção circular (estilo Google Tarefas):** círculo de 24px, contorno de 2px `outline`, dentro de um alvo de 48px com state layer circular de 40px. Marcado: preenche com `primary`, ícone de visto `on-primary` desenhado em 200ms (`stroke-dashoffset`) com a mola de seleção; o título passa para `on-surface-variant` com `line-through`. Desmarcar: 100ms.
@@ -106,7 +106,7 @@ Curvas: padrão `cubic-bezier(0.2, 0, 0, 1)` 250ms; entrada `cubic-bezier(0.05, 
 - **Botão segmentado "Única | Semanal":** 40px, contorno de 1px `outline`, segmento ativo `secondary-container` com ícone de visto de 18px.
 - **Dias da semana (D S T Q Q S S):** sete botões circulares de 40px (alvo de 48px), em fila; selecionado `primary`/`on-primary`, não selecionado com contorno de 1px `outline-variant`.
 - **Campos de texto:** contorno (outlined), 56px, canto de 4px, rótulo flutuante (sobe para a borda ao focar ou ao ter valor), contorno de 1px `outline` e de 2px `primary` em foco, texto de apoio em body-small abaixo. A caixa de texto grande de "Criar" é um campo de contorno com várias linhas.
-- **Aviso (snackbar):** fundo `inverse-surface`, texto `inverse-on-surface`, ação (ex.: "Desfazer") em `inverse-primary`, canto de 4px, mínimo de 48px, acima do menu flutuante, some em 4s.
+- **Aviso (snackbar):** fundo `inverse-surface`, texto `inverse-on-surface`, ação (ex.: "Desfazer") em `inverse-primary`, canto de 4px, mínimo de 48px, acima da barra flutuante e botão Criar, some em 4s.
 - **Folha inferior modal (menu do item):** `surface-container-low`, topo de 28px, alça de arrasto de 32x4px `outline-variant`, itens de lista de 56px com ícone à esquerda: "Excluir só esta", "Excluir toda a série" (com a quantidade), ícones e texto em `on-surface`; a opção de exclusão da série em `error`.
 - **Diálogo (confirmar exclusão da série):** `surface-container-high`, canto 28px, padding 24px, título em headline-small, texto em body-medium `on-surface-variant`, botões de texto alinhados à direita ("Cancelar", "Excluir" em `error`).
 - **Estado de carregamento:** esqueleto com blocos em `surface-container-highest` na mesma geometria dos itens (sem brilho animado); spinner circular de 24px em `primary` dentro de botões.
@@ -115,9 +115,9 @@ Curvas: padrão `cubic-bezier(0.2, 0, 0, 1)` 250ms; entrada `cubic-bezier(0.05, 
 
 ## 8. Telas
 
-- **Home ("/"):** barra superior; cabeçalho da semana com progresso; cartões por dia (hoje até hoje + 6), com Atrasadas no topo; menu flutuante.
-- **Agenda:** barra superior; próximos dias nos mesmos cartões; menu flutuante.
-- **Criar:** tela cheia, sem menu flutuante: barra superior com seta de voltar e "Criar"; campo de texto de contorno com contador; botão preenchido "Interpretar"; aviso de privacidade em body-small. Prévia: um cartão `surface-container-low` (canto 16px) por item, com campo "Título", botão segmentado, dias da semana ou data, datas inicial e final, resumo ("Serão criados 23 itens") e lista de datas recolhível, botão de texto "Remover"; "Confirmar e salvar" como botão preenchido fixo na base da tela (com 16px de margem e área segura).
+- **Home ("/"):** barra superior; cabeçalho da semana com progresso; cartões por dia (hoje até hoje + 6), com Atrasadas no topo; barra flutuante e botão Criar.
+- **Agenda:** barra superior; próximos dias nos mesmos cartões; barra flutuante e botão Criar.
+- **Criar:** barra superior; cabeçalho com título "Criar" em headline-medium e texto de apoio em body-medium; cartão `surface-container-low` (canto 16px, padding 16px) de entrada com campo de texto de contorno com contador, aviso de privacidade em body-small e botão preenchido "Interpretar"; prévia com um cartão `surface-container-low` por item (campo "Título", botão segmentado, dias da semana ou data, datas inicial e final, resumo e lista de datas recolhível, botão de texto "Remover"), cartão de resumo com o total, botão tonal "Adicionar item", botão de texto "Voltar e editar o texto" e botão preenchido "Confirmar e salvar" no fim do conteúdo; barra flutuante e botão Criar (ocultos enquanto um campo estiver em foco).
 - **Login:** centralizado em coluna de 360px: quadrado de 72px com canto 28px em `primary` com o símbolo em `on-primary`, headline-small "Entrar no Feito", body-medium "Enviamos um link para o seu e-mail.", campo de contorno de e-mail, botão preenchido de largura total "Enviar link", avisos com o padrão de aviso (sucesso em `primary-container`, erro em `error-container`).
 
 ## 9. Texto da interface
