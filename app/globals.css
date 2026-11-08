@@ -208,6 +208,10 @@ summary {
   isolation: isolate;
 }
 
+.state-layer:is(.absolute, .\!absolute) {
+  position: absolute;
+}
+
 .state-layer::after {
   content: "";
   position: absolute;

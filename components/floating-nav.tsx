@@ -143,7 +143,7 @@ export function FloatingNav() {
         >
           <div
             aria-hidden={effectiveCollapsed ? "true" : undefined}
-            className={`flex items-center gap-1 transition-opacity duration-150 ${
+            className={`flex items-center gap-1 transition-opacity duration-150 motion-reduce:transition-none ${
               effectiveCollapsed
                 ? "pointer-events-none opacity-0"
                 : "opacity-100"
@@ -197,16 +197,20 @@ export function FloatingNav() {
           </div>
 
           {/* Círculo recolhido de 64px quando a barra está recolhida */}
-          {effectiveCollapsed && (
-            <button
-              type="button"
-              aria-label="Expandir navegação"
-              onClick={expandManually}
-              className="state-layer absolute inset-0 flex size-16 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container"
-            >
-              <ActiveCollapsedIcon size={24} />
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="Expandir navegação"
+            onClick={expandManually}
+            tabIndex={effectiveCollapsed ? 0 : -1}
+            aria-hidden={!effectiveCollapsed}
+            className={`state-layer !absolute inset-0 z-10 flex size-16 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container transition-opacity duration-150 motion-reduce:transition-none ${
+              effectiveCollapsed
+                ? "pointer-events-auto opacity-100"
+                : "pointer-events-none opacity-0"
+            }`}
+          >
+            <ActiveCollapsedIcon size={24} />
+          </button>
         </nav>
 
         {/* Botão Criar (à direita, separado, sempre visível, nunca recolhe) */}
