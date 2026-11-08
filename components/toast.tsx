@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleAlert } from "lucide-react";
 
-/** Aviso temporário no topo da tela. Retorna o elemento e a função para exibir. */
+type ToastState = {
+  text: string;
+  onUndo?: () => void;
+};
+
+/** Aviso (snackbar) M3: inverse-surface, texto inverse-on-surface, ação em inverse-primary, canto 4px, min 48px, acima do menu flutuante (16px + 56px + 12px = 84px). */
 export function useToast() {
-  const [message, setMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const show = useCallback((text: string) => {
+  const show = useCallback((text: string, onUndo?: () => void) => {
     if (timer.current) clearTimeout(timer.current);
-    setMessage(text);
-    timer.current = setTimeout(() => setMessage(null), 4000);
+    setToastState({ text, onUndo });
+    timer.current = setTimeout(() => setToastState(null), 4000);
   }, []);
 
   useEffect(
@@ -21,13 +25,25 @@ export function useToast() {
     [],
   );
 
-  const element = message ? (
+  const element = toastState ? (
     <div
       role="alert"
-      className="animate-sheet-in fixed inset-x-0 top-3 z-50 mx-auto flex w-[calc(100%-2rem)] max-w-[528px] items-start gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg shadow-lg"
+      className="animate-sheet-in elevation-m3 fixed inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] z-50 mx-auto flex min-h-12 w-[calc(100%-2rem)] max-w-[568px] items-center justify-between gap-2 rounded-xs bg-inverse-surface py-1 pl-4 pr-2 text-inverse-on-surface"
     >
-      <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
-      <span>{message}</span>
+      <span className="type-body-medium py-2">{toastState.text}</span>
+      {toastState.onUndo && (
+        <button
+          type="button"
+          onClick={() => {
+            const action = toastState.onUndo;
+            setToastState(null);
+            action?.();
+          }}
+          className="state-layer type-label-large flex min-h-12 shrink-0 items-center justify-center rounded-full px-3 text-inverse-primary"
+        >
+          Desfazer
+        </button>
+      )}
     </div>
   ) : null;
 

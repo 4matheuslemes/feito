@@ -1,74 +1,138 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Check, Repeat, Trash2 } from "lucide-react";
 import { DeleteSheet, type DeleteScope } from "@/components/delete-sheet";
+import { MoreVertIcon } from "@/components/icons";
 import type { Task } from "@/lib/types";
 
 type Props = {
   task: Task;
-  /** Texto secundário abaixo do título (ex.: data de uma tarefa atrasada). */
+  /** Data curta exibida à direita em body-small (itens atrasados, ex.: "ter 3"). */
+  overdueDate?: string;
+  /** Metadado opcional (compatibilidade com Agenda). */
   meta?: string;
+  /** Tom do cartão pai para ajustar contraste das bordas e textos secundários. */
+  tone?: "default" | "primary" | "error";
   showDelete?: boolean;
+  seriesCount?: number;
   onToggle: (task: Task) => void;
   onDelete?: (task: Task, scope: DeleteScope) => void;
 };
 
-function TaskItemBase({ task, meta, showDelete, onToggle, onDelete }: Props) {
+function TaskItemBase({
+  task,
+  overdueDate,
+  meta,
+  tone = "default",
+  showDelete,
+  seriesCount,
+  onToggle,
+  onDelete,
+}: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const uncheckedBorderClass =
+    tone === "error"
+      ? "border-on-error-container"
+      : tone === "primary"
+        ? "border-on-primary-container"
+        : "border-outline";
+
+  const titleClass = task.feito
+    ? tone === "error"
+      ? "line-through text-on-error-container/75"
+      : tone === "primary"
+        ? "line-through text-on-primary-container/75"
+        : "line-through text-on-surface-variant"
+    : tone === "error"
+      ? "text-on-error-container"
+      : tone === "primary"
+        ? "text-on-primary-container"
+        : "text-on-surface";
+
+  const secondaryTextClass =
+    tone === "error"
+      ? "text-on-error-container"
+      : tone === "primary"
+        ? "text-on-primary-container"
+        : "text-on-surface-variant";
+
   return (
-    <li className="flex items-center border-b border-line last:border-b-0">
-      {/* Área de toque de 44x44px; o desenho do check é menor. */}
+    <li className="relative flex min-h-14 items-center px-4 py-2 after:absolute after:bottom-0 after:left-4 after:right-0 after:h-px after:bg-outline-variant last:after:hidden">
+      {/* Alvo de toque de 48x48px, state layer circular de 40px, círculo visual de 24px com contorno de 2px */}
       <button
         type="button"
         role="checkbox"
         aria-checked={task.feito}
         aria-label={`Marcar “${task.titulo}”`}
         onClick={() => onToggle(task)}
-        className="group flex size-11 shrink-0 items-center justify-center"
+        className="-ml-3 flex size-12 shrink-0 items-center justify-center rounded-full"
       >
-        <span
-          className={`flex size-6 items-center justify-center rounded-full border-2 transition-all duration-150 group-active:scale-90 ${
-            task.feito
-              ? "border-accent bg-accent text-accent-fg"
-              : "border-muted/60 bg-transparent text-transparent"
-          }`}
-        >
-          <Check className="size-3.5" strokeWidth={3.5} aria-hidden="true" />
+        <span className="state-layer flex size-10 items-center justify-center rounded-full">
+          <span
+            data-checked={task.feito ? "true" : "false"}
+            className={`m3-check-circle flex size-6 items-center justify-center rounded-full border-2 ${
+              task.feito
+                ? "border-primary bg-primary text-on-primary"
+                : `${uncheckedBorderClass} bg-transparent text-transparent`
+            }`}
+          >
+            <svg
+              viewBox="0 0 20 20"
+              className="size-3.5"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 10.5L8.2 14.5L16 5.5"
+                pathLength={1}
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="m3-check-path"
+              />
+            </svg>
+          </span>
         </span>
       </button>
 
-      <div className="min-w-0 flex-1 py-3">
-        <p
-          className={`break-words text-[17px] leading-snug transition-colors duration-150 ${
-            task.feito ? "text-muted line-through" : "text-fg"
-          }`}
-        >
+      <div className="min-w-0 flex-1 py-1 pl-1 pr-2">
+        <p className={`type-body-large break-words ${titleClass}`}>
           {task.titulo}
         </p>
-        {(meta || task.serie_id) && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
-            {task.serie_id && <Repeat className="size-3" aria-label="Repete" />}
-            {meta && <span>{meta}</span>}
+        {meta && !overdueDate && (
+          <p
+            className={`type-body-small mt-0.5 tabular-nums ${secondaryTextClass}`}
+          >
+            {meta}
           </p>
         )}
       </div>
 
+      {overdueDate && (
+        <span
+          className={`type-body-small shrink-0 pr-1 tabular-nums ${secondaryTextClass}`}
+        >
+          {overdueDate}
+        </span>
+      )}
+
       {showDelete && onDelete && (
         <button
           type="button"
-          aria-label={`Excluir “${task.titulo}”`}
+          aria-label={`Mais opções para “${task.titulo}”`}
           onClick={() => setSheetOpen(true)}
-          className="flex size-11 shrink-0 items-center justify-center text-muted/60 transition-colors hover:text-danger focus-visible:text-danger active:text-danger"
+          className={`state-layer -mr-3 flex size-12 shrink-0 items-center justify-center rounded-full ${secondaryTextClass}`}
         >
-          <Trash2 className="size-[18px]" aria-hidden="true" />
+          <MoreVertIcon size={24} />
         </button>
       )}
 
       {sheetOpen && onDelete && (
         <DeleteSheet
           task={task}
+          seriesCount={seriesCount}
           onClose={() => setSheetOpen(false)}
           onDelete={(scope) => {
             setSheetOpen(false);

@@ -2,15 +2,35 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { TaskAltIcon } from "@/components/icons";
 import { TaskItem } from "@/components/task-item";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import { addDaysISO, formatDayHeading, todayISO } from "@/lib/dates";
+import {
+  addDaysISO,
+  formatLongBR,
+  parseISODate,
+  todayISO,
+} from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
 
 type Status = "loading" | "error" | "ready";
+
+const SHORT_WEEKDAYS = [
+  "dom",
+  "seg",
+  "ter",
+  "qua",
+  "qui",
+  "sex",
+  "sáb",
+] as const;
+
+function formatShortWeekdayDay(iso: string): string {
+  const d = parseISODate(iso);
+  return `${SHORT_WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+}
 
 export function AgendaView() {
   const { tasks, setTasks, toggle, remove, toast } = useTasks();
@@ -62,12 +82,14 @@ export function AgendaView() {
 
   if (status === "error" || !today) {
     return (
-      <div className="py-16 text-center">
-        <p className="mb-4 text-muted">Não foi possível carregar a agenda.</p>
+      <div className="rounded-lg bg-surface-container-low p-6 text-center">
+        <p className="type-body-medium mb-4 text-on-surface-variant">
+          Não foi possível carregar a agenda. Verifique a conexão e tente de novo.
+        </p>
         <button
           type="button"
           onClick={retry}
-          className="min-h-11 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-fg active:opacity-80"
+          className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-6 text-on-primary"
         >
           Tentar novamente
         </button>
@@ -75,47 +97,94 @@ export function AgendaView() {
     );
   }
 
+  const tomorrow = addDaysISO(today, 1);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {toast}
-      <header className="flex items-end justify-between">
-        <div>
-          <h1 className="text-[34px] font-bold leading-tight tracking-tight">Agenda</h1>
-          <p className="text-sm text-muted">Próximos 14 dias</p>
-        </div>
-        <Link
-          href="/"
-          className="flex min-h-11 items-center gap-0.5 text-sm font-medium text-accent"
-        >
-          Ir para Home
-          <ChevronRight className="size-4" aria-hidden="true" />
-        </Link>
+      <header className="pb-2">
+        <h1 className="type-headline-medium text-on-surface">Agenda</h1>
+        <p className="type-body-medium mt-0.5 text-on-surface-variant">
+          Próximos 14 dias
+        </p>
       </header>
 
       {days.length === 0 && (
-        <p className="rounded-2xl border border-line bg-surface px-4 py-8 text-center text-sm text-muted">
-          Nada agendado nos próximos 14 dias.
-        </p>
+        <section className="flex flex-col items-center rounded-lg bg-surface-container-low px-6 py-8 text-center">
+          <TaskAltIcon size={48} className="text-outline" />
+          <h2 className="type-title-medium mt-3 text-on-surface">
+            Agenda livre
+          </h2>
+          <p className="type-body-medium mt-1 text-on-surface-variant">
+            Nada agendado nos próximos 14 dias.
+          </p>
+          <div className="mt-4">
+            <Link
+              href="/criar"
+              className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-6 text-on-secondary-container"
+            >
+              Criar itens
+            </Link>
+          </div>
+        </section>
       )}
 
-      {days.map(([date, items]) => (
-        <section key={date} aria-label={formatDayHeading(date, today)}>
-          <h2 className="mb-2 px-1 text-lg font-semibold tracking-tight">
-            {formatDayHeading(date, today)}
-          </h2>
-          <ul className="overflow-hidden rounded-2xl border border-line bg-surface pr-1">
-            {items.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                showDelete
-                onToggle={toggle}
-                onDelete={remove}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="space-y-3">
+        {days.map(([date, items]) => {
+          const isToday = date === today;
+          const isTomorrow = date === tomorrow;
+          const doneInDay = items.filter((task) => task.feito).length;
+
+          const dayHeading = isToday
+            ? "Hoje"
+            : isTomorrow
+              ? "Amanhã"
+              : formatLongBR(date);
+
+          const shortDateLabel =
+            isToday || isTomorrow ? formatShortWeekdayDay(date) : null;
+
+          const cardClass = isToday
+            ? "rounded-lg bg-primary-container text-on-primary-container"
+            : "rounded-lg bg-surface-container-low text-on-surface";
+
+          const countClass = isToday
+            ? "text-on-primary-container/80"
+            : "text-on-surface-variant";
+
+          return (
+            <section
+              key={date}
+              aria-label={dayHeading}
+              className={`${cardClass} py-2`}
+            >
+              <div className="flex items-center justify-between gap-3 px-4 py-2">
+                <h2 className="type-title-medium">{dayHeading}</h2>
+                <div
+                  className={`type-body-small flex shrink-0 items-center gap-2 tabular-nums ${countClass}`}
+                >
+                  {shortDateLabel && <span>{shortDateLabel}</span>}
+                  <span>
+                    {doneInDay} de {items.length}
+                  </span>
+                </div>
+              </div>
+              <ul>
+                {items.map((task) => (
+                  <TaskItem
+                    key={task.id}
+                    task={task}
+                    tone={isToday ? "primary" : "default"}
+                    showDelete
+                    onToggle={toggle}
+                    onDelete={remove}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }

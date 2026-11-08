@@ -79,9 +79,13 @@ export async function callGemini(
     const data = await response.json();
     return data.choices?.[0]?.message?.content || "";
 
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof GeminiError) throw err;
-    console.error("ERRO DE REDE/TIMEOUT GROQ:", err);
+    if (err instanceof Error) {
+      console.error("ERRO DE REDE/TIMEOUT GROQ:", err.message);
+    } else {
+      console.error("ERRO DE REDE/TIMEOUT GROQ:", err);
+    }
     throw new GeminiError("other");
   } finally {
     clearTimeout(timer);

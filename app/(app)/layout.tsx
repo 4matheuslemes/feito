@@ -1,12 +1,14 @@
 import { AppHeader } from "@/components/app-header";
-import { BottomNav } from "@/components/bottom-nav";
+import { Fab } from "@/components/fab";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[560px] flex-col">
+    <div className="mx-auto flex min-h-dvh w-full max-w-[600px] flex-col bg-surface text-on-surface">
       <AppHeader />
-      <main className="flex-1 px-4 pb-32 pt-4">{children}</main>
-      <BottomNav />
+      <main className="flex-1 px-4 pt-2 pb-[calc(104px+env(safe-area-inset-bottom))]">
+        {children}
+      </main>
+      <Fab />
     </div>
   );
 }

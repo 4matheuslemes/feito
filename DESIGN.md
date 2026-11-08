@@ -1,0 +1,133 @@
+# Feito: design (Material 3)
+
+Este guia SUBSTITUI o BRAND.md (apague o BRAND.md). O app segue o Material Design 3 do Google, com a sensação de apps como Google Tarefas e Keep: cor tonal, cantos arredondados, camadas de estado e movimento com mola. O nome "Feito" e os ícones já instalados permanecem. Se algum prompt conflitar com este guia, pare e pergunte.
+
+Referências oficiais: m3.material.io (cor, tipografia, forma, movimento, componentes). Não use @material/web (está em modo de manutenção e complica a renderização no servidor): implemente os componentes com Tailwind e CSS, seguindo as medidas abaixo (px = dp).
+
+## 1. Cor (esquema gerado do Material 3 a partir da cor-semente #0B6B4B)
+
+Use SEMPRE os papéis de cor, nunca valores soltos. Tema por `next-themes` com `data-theme`, padrão "Automático" (sistema), sem piscar.
+
+```css
+:root {
+  --md-primary: #2E6A50;  --md-on-primary: #E6FFEF;
+  --md-primary-container: #B2F0CF;  --md-on-primary-container: #1F5C43;
+  --md-secondary: #4D6458;  --md-on-secondary: #E6FFEF;
+  --md-secondary-container: #CFE9D9;  --md-on-secondary-container: #40574B;
+  --md-tertiary: #2D676D;  --md-on-tertiary: #E9FDFF;
+  --md-tertiary-container: #B8F2F9;  --md-on-tertiary-container: #215D63;
+  --md-error: #A83836;  --md-on-error: #FFF7F6;
+  --md-error-container: #FA746F;  --md-on-error-container: #6E0A12;
+  --md-surface: #F7FAF5;  --md-on-surface: #2B352F;
+  --md-surface-variant: #DBE5DD;  --md-on-surface-variant: #58615B;
+  --md-outline: #737D76;  --md-outline-variant: #AAB4AD;
+  --md-inverse-surface: #0B0F0D;  --md-inverse-on-surface: #9A9E9A;  --md-inverse-primary: #BFFFDD;
+  --md-surface-dim: #D2DDD4;  --md-surface-bright: #F7FAF5;
+  --md-surface-container-lowest: #FFFFFF;  --md-surface-container-low: #EFF5EF;
+  --md-surface-container: #E8F0E9;  --md-surface-container-high: #E2EAE3;
+  --md-surface-container-highest: #DBE5DD;
+  --md-scrim: #000000;
+}
+[data-theme="dark"] {
+  --md-primary: #A2D1B8;  --md-on-primary: #1C4835;
+  --md-primary-container: #2F5B47;  --md-on-primary-container: #BEEED4;
+  --md-secondary: #B4CCBD;  --md-on-secondary: #2F453A;
+  --md-secondary-container: #2A4035;  --md-on-secondary-container: #ACC5B6;
+  --md-tertiary: #E0FCFF;  --md-on-tertiary: #2B666C;
+  --md-tertiary-container: #B8F2F9;  --md-on-tertiary-container: #215D63;
+  --md-error: #FA746F;  --md-on-error: #490006;
+  --md-error-container: #871F21;  --md-on-error-container: #FF9993;
+  --md-surface: #0B0F0D;  --md-on-surface: #DEE8E0;
+  --md-surface-variant: #1F2823;  --md-on-surface-variant: #A3AEA6;
+  --md-outline: #6E7871;  --md-outline-variant: #414A44;
+  --md-inverse-surface: #F7FAF5;  --md-inverse-on-surface: #525653;  --md-inverse-primary: #3C6853;
+  --md-surface-dim: #0B0F0D;  --md-surface-bright: #252E29;
+  --md-surface-container-lowest: #000000;  --md-surface-container-low: #0F1511;
+  --md-surface-container: #141B17;  --md-surface-container-high: #1A211D;
+  --md-surface-container-highest: #1F2823;
+  --md-scrim: #000000;
+}
+```
+
+No Tailwind v4, exponha cada papel como cor do tema (`@theme inline { --color-primary: var(--md-primary); --color-on-primary: var(--md-on-primary); ... }`, o mesmo para todos os papéis acima) para usar classes como `bg-primary`, `text-on-surface`, `bg-surface-container-low`.
+
+Regras: hierarquia por TOM (superfícies mais ou menos elevadas), não por sombra. Destaque principal em `primary` e `primary-container`; `secondary-container` para seleção (itens do menu flutuante, segmento ativo); `error` só para erro e exclusão; `tertiary` não é usado.
+
+## 2. Camadas de estado (state layers)
+
+Todo elemento interativo tem uma camada sobreposta na cor do conteúdo: hover 8%, foco 10%, pressionado 10%. Implemente como utilitário CSS reutilizável (`.state-layer`) com pseudo-elemento e `opacity`, sem animar layout. Foco visível por teclado: anel de 3px em `secondary` com 2px de distância. Alvo de toque mínimo de 48x48px.
+
+## 3. Forma (escala de cantos)
+
+extra-small 4px, small 8px, medium 12px, large 16px, extra-large 28px, full (pílula/círculo). Atribuição: botões, itens do menu flutuante e segmentos = full; campos de texto = extra-small no contorno; cartões de grupo = large (16px); botão flutuante estendido = large (16px); folha inferior = extra-large no topo; diálogo = extra-large; aviso (snackbar) = extra-small. Sem outras formas.
+
+## 4. Tipografia
+
+Fonte: Roboto via `next/font/google` (pesos 400, 500, 700), uma única família. Escala (tamanho/linha, peso, espaçamento entre letras):
+
+| Papel | Uso no app | Medida |
+|---|---|---|
+| headline-medium | Título grande de tela ("Esta semana") | 28/36, 400 |
+| headline-small | Título de diálogo, login | 24/32, 400 |
+| title-large | Barra superior (nome da tela) | 22/28, 400 |
+| title-medium | Título de grupo de dia | 16/24, 500, 0.15px |
+| title-small | Subtítulos | 14/20, 500, 0.1px |
+| body-large | Título do item da lista | 16/24, 400, 0.5px |
+| body-medium | Textos de apoio | 14/20, 400, 0.25px |
+| body-small | Avisos, dicas | 12/16, 400, 0.4px |
+| label-large | Botões | 14/20, 500, 0.1px |
+| label-medium | Chips, rótulos secundários | 12/16, 500, 0.5px |
+
+Frases em sentence case (só a primeira letra maiúscula). Números e contagens com `font-variant-numeric: tabular-nums`.
+
+## 5. Elevação
+
+Tonal, por padrão. Só dois casos usam sombra: botão flutuante e aviso (snackbar) → `box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30)`. Folha inferior e diálogo: sem sombra, com a cor de superfície mais alta (`surface-container-high`) e o scrim `rgba(0,0,0,.32)` por trás.
+
+## 6. Movimento
+
+Curvas: padrão `cubic-bezier(0.2, 0, 0, 1)` 250ms; entrada `cubic-bezier(0.05, 0.7, 0.1, 1)` 350ms; saída `cubic-bezier(0.3, 0, 0.8, 0.15)` 150ms; seleção com leve mola `cubic-bezier(0.34, 1.56, 0.64, 1)` 300ms (usada em: abrir o menu flutuante, marcar item, botão flutuante ao pressionar). Só `transform`, `opacity` e troca de cor. Nada acima de 350ms. Com `prefers-reduced-motion`, troca instantânea. Sem animações de entrada ao carregar telas.
+
+## 7. Componentes (medidas)
+
+- **Barra superior (top app bar), tamanho pequeno:** 64px, fundo `surface`, título em title-large, à esquerda o símbolo do Feito (visto, 24px, `primary`) + nome "Feito" na Home e na Agenda; nas demais telas, seta de voltar (ícone de 48px) + título. À direita, botão de ícone de 48px (engrenagem) que abre uma folha com o tema (Automático, Claro, Escuro, como três opções de lista com marca de seleção) e "Sair".
+- **Menu flutuante (FAB menu, Material 3 Expressive):**
+  - **Botão fechado:** FAB estendido de 56px, canto large (16px), fundo `primary-container`, conteúdo `on-primary-container`, sombra do item 5, fixo no canto inferior direito, 16px da borda mais a área segura (`env(safe-area-inset-*)`). Mostra o ícone do destino ATUAL (casinha na Home, calendário na Agenda) e o nome da tela em label-large. Ao rolar a página para baixo, recolhe para só o ícone; ao rolar para cima ou no topo da página, volta ao estendido.
+  - **Ao tocar:** o botão vira o estado aberto (fundo `primary`, conteúdo `on-primary`, ícone de fechar) e três itens sobem acima dele, empilhados, com 8px entre eles. Ordem de cima para baixo: Home, Agenda, Criar (Criar fica mais perto do botão). Cada item: 56px de altura, canto full, ícone de 24px + rótulo em label-large, fundo `secondary-container` e conteúdo `on-secondary-container`; o item do destino atual usa fundo `primary` e conteúdo `on-primary`. Os itens são links do `next/link` (prefetch) para `"/"`, `"/agenda"` e `"/criar"`.
+  - **Fundo escurecido:** scrim `rgba(0,0,0,.32)` cobrindo a tela inteira atrás do botão e dos itens. Tocar no scrim fecha o menu. Fecha também ao apertar Esc, escolher um item ou mudar a rota (`pathname`).
+  - **Animação:** abrir com os itens entrando do botão para cima, escalonados de 40ms em 40ms, `translateY(8px)` para `0` e `opacity` `0` para `1`, 250ms com a curva de seleção com mola; fechar em 150ms com a curva de saída. Só `transform` e `opacity`. Com `prefers-reduced-motion`, aparece e some instantaneamente.
+  - **Acessibilidade:** o botão tem `aria-expanded` e `aria-haspopup="menu"`, e `aria-label` `"Abrir menu"` / `"Fechar menu"`; o contêiner dos itens tem `role="menu"` e cada item `role="menuitem"`; ao abrir, o foco vai para o primeiro item; ao fechar, volta para o botão; setas para cima e para baixo movem o foco entre os itens; Tab não escapa do menu aberto. Alvos de toque de pelo menos 48px. O botão e o menu NÃO aparecem na rota `/criar`.
+- **Cartão de grupo (um por dia):** fundo `surface-container-low`, canto large (16px), margem lateral de 16px, 12px entre cartões. O cartão de HOJE usa `primary-container` com texto `on-primary-container`. Cabeçalho do grupo: title-medium + contagem ("1 de 2") em body-small `on-surface-variant`.
+- **Item de lista:** altura mínima de 56px, padding 16px, separador de 1px `outline-variant` com recuo de 16px. Esquerda: seleção circular; centro: título (body-large); direita: botão de ícone "mais" de 48px.
+- **Seleção circular (estilo Google Tarefas):** círculo de 24px, contorno de 2px `outline`, dentro de um alvo de 48px com state layer circular de 40px. Marcado: preenche com `primary`, ícone de visto `on-primary` desenhado em 200ms (`stroke-dashoffset`) com a mola de seleção; o título passa para `on-surface-variant` com `line-through`. Desmarcar: 100ms.
+- **Atrasadas:** primeiro cartão, `error-container` com texto `on-error-container`, data de cada item em body-small.
+- **Cabeçalho da Home:** "Esta semana" em headline-medium, intervalo de datas em body-medium `on-surface-variant`, botões de ícone de 48px para semana anterior/próxima e um botão tonal "Hoje". Progresso: indicador linear de 4px (trilho `surface-container-highest`, barra `primary`, pontas arredondadas) com "7 de 12" em label-large.
+- **Botões:** preenchido (`primary`/`on-primary`), tonal (`secondary-container`/`on-secondary-container`), contorno (borda 1px `outline`, texto `primary`), texto (sem fundo, texto `primary`). Todos 40px visuais com área de toque de 48px, canto full, label-large. Desabilitado: conteúdo `on-surface` a 38%, fundo `on-surface` a 12%.
+- **Botão segmentado "Única | Semanal":** 40px, contorno de 1px `outline`, segmento ativo `secondary-container` com ícone de visto de 18px.
+- **Dias da semana (D S T Q Q S S):** sete botões circulares de 40px (alvo de 48px), em fila; selecionado `primary`/`on-primary`, não selecionado com contorno de 1px `outline-variant`.
+- **Campos de texto:** contorno (outlined), 56px, canto de 4px, rótulo flutuante (sobe para a borda ao focar ou ao ter valor), contorno de 1px `outline` e de 2px `primary` em foco, texto de apoio em body-small abaixo. A caixa de texto grande de "Criar" é um campo de contorno com várias linhas.
+- **Aviso (snackbar):** fundo `inverse-surface`, texto `inverse-on-surface`, ação (ex.: "Desfazer") em `inverse-primary`, canto de 4px, mínimo de 48px, acima do menu flutuante, some em 4s.
+- **Folha inferior modal (menu do item):** `surface-container-low`, topo de 28px, alça de arrasto de 32x4px `outline-variant`, itens de lista de 56px com ícone à esquerda: "Excluir só esta", "Excluir toda a série" (com a quantidade), ícones e texto em `on-surface`; a opção de exclusão da série em `error`.
+- **Diálogo (confirmar exclusão da série):** `surface-container-high`, canto 28px, padding 24px, título em headline-small, texto em body-medium `on-surface-variant`, botões de texto alinhados à direita ("Cancelar", "Excluir" em `error`).
+- **Estado de carregamento:** esqueleto com blocos em `surface-container-highest` na mesma geometria dos itens (sem brilho animado); spinner circular de 24px em `primary` dentro de botões.
+- **Estado vazio:** ícone de 48px em `outline`, título em title-medium, apoio em body-medium e um botão tonal.
+- **Ícones:** Material Symbols, estilo Rounded, peso 400, 24px, como SVG inline (sem fonte de ícones). Obtenha os SVGs oficiais do pacote npm `@material-symbols/svg-400` (instale como devDependency só para copiar os que usa e depois remova), ou, se não for possível, use `lucide-react` com `strokeWidth={2}` e pontas arredondadas.
+
+## 8. Telas
+
+- **Home ("/"):** barra superior; cabeçalho da semana com progresso; cartões por dia (hoje até hoje + 6), com Atrasadas no topo; menu flutuante.
+- **Agenda:** barra superior; próximos dias nos mesmos cartões; menu flutuante.
+- **Criar:** tela cheia, sem menu flutuante: barra superior com seta de voltar e "Criar"; campo de texto de contorno com contador; botão preenchido "Interpretar"; aviso de privacidade em body-small. Prévia: um cartão `surface-container-low` (canto 16px) por item, com campo "Título", botão segmentado, dias da semana ou data, datas inicial e final, resumo ("Serão criados 23 itens") e lista de datas recolhível, botão de texto "Remover"; "Confirmar e salvar" como botão preenchido fixo na base da tela (com 16px de margem e área segura).
+- **Login:** centralizado em coluna de 360px: quadrado de 72px com canto 28px em `primary` com o símbolo em `on-primary`, headline-small "Entrar no Feito", body-medium "Enviamos um link para o seu e-mail.", campo de contorno de e-mail, botão preenchido de largura total "Enviar link", avisos com o padrão de aviso (sucesso em `primary-container`, erro em `error-container`).
+
+## 9. Texto da interface
+
+Português do Brasil, direto, amigável, sem diminutivos e sem exclamação. Botão diz o que faz ("Salvar", "Excluir só esta", "Enviar link"). Erro explica o que houve e o que fazer.
+
+## 10. Proibido
+
+Degradês, brilho/glow, vidro fosco (blur/backdrop-filter), sombras em cartões, neon, roxo e violeta fora da paleta acima, emojis, caixa alta em rótulos, qualquer cor fora dos papéis do item 1, animações acima de 350ms, hover que "levanta" elementos.
+
+## 11. Layout, PWA e desempenho
+
+Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 600px no desktop, espaçamentos em múltiplos de 4px, áreas seguras (`env(safe-area-inset-*)`). `viewport.themeColor`: claro `#F7FAF5`, escuro `#0B0F0D`. `manifest`: nome e nome curto "Feito", `background_color` `#F7FAF5`, ícones já instalados (192, 512 e maskable). Nenhuma tela faz busca própria ao montar quando houver store de dados; atualizações otimistas permanecem como estão.

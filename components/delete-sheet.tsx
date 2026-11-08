@@ -1,21 +1,25 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { DeleteIcon, DeleteSweepIcon } from "@/components/icons";
+import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
 
 export type DeleteScope = "item" | "serie";
 
 type Props = {
   task: Task;
+  seriesCount?: number;
   onClose: () => void;
   onDelete: (scope: DeleteScope) => void;
 };
 
-const actionClass =
-  "flex min-h-12 w-full items-center justify-center rounded-xl px-4 text-base font-medium transition-colors active:opacity-70";
-
-export function DeleteSheet({ task, onClose, onDelete }: Props) {
+export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
   const isSeries = task.serie_id !== null;
+  const [totalInSeries, setTotalInSeries] = useState<number | null>(
+    seriesCount ?? null,
+  );
+  const [confirmingSeries, setConfirmingSeries] = useState(false);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -25,59 +29,125 @@ export function DeleteSheet({ task, onClose, onDelete }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
-    <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
-    >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="delete-title"
-        className="animate-sheet-in w-full max-w-[400px] rounded-3xl bg-surface p-4 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2 id="delete-title" className="px-2 pt-1 text-center text-base font-semibold">
-          Excluir tarefa
-        </h2>
-        <p className="mb-4 mt-1 px-2 text-center text-sm text-muted">
-          {isSeries
-            ? `“${task.titulo}” se repete. O que você quer excluir?`
-            : `“${task.titulo}” será excluída.`}
-        </p>
+  useEffect(() => {
+    if (!task.serie_id) return;
+    let active = true;
+    void createClient()
+      .from("tarefas")
+      .select("id", { count: "exact", head: true })
+      .eq("serie_id", task.serie_id)
+      .then(({ count }) => {
+        if (active && typeof count === "number") {
+          setTotalInSeries(count);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [task.serie_id]);
 
-        <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => onDelete("item")}
-            className={`${actionClass} bg-danger text-white`}
+  if (confirmingSeries) {
+    return (
+      <div
+        className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim/32 p-4"
+        onClick={onClose}
+      >
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="confirm-series-title"
+          aria-describedby="confirm-series-desc"
+          className="animate-dialog-in w-full max-w-[360px] rounded-xl bg-surface-container-high p-6 text-on-surface"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <h2 id="confirm-series-title" className="type-headline-small">
+            Excluir toda a série?
+          </h2>
+          <p
+            id="confirm-series-desc"
+            className="type-body-medium mt-4 text-on-surface-variant"
           >
-            {isSeries ? "Excluir só esta" : "Excluir"}
-          </button>
-          {isSeries && (
+            Todos os itens da série “{task.titulo}”
+            {totalInSeries !== null && totalInSeries > 0
+              ? ` (${totalInSeries} ${totalInSeries === 1 ? "item" : "itens"})`
+              : ""}{" "}
+            serão removidos.
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="state-layer type-label-large flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
+            >
+              Cancelar
+            </button>
             <button
               type="button"
               onClick={() => onDelete("serie")}
-              className={`${actionClass} bg-subtle text-danger`}
+              className="state-layer type-label-large flex min-h-12 items-center justify-center rounded-full px-3 text-error"
             >
-              Excluir toda a série
+              Excluir
             </button>
-          )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-scrim/32"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Opções de ${task.titulo}`}
+        className="animate-sheet-in w-full max-w-[600px] rounded-t-xl bg-surface-container-low pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex justify-center py-4">
+          <div
+            aria-hidden="true"
+            className="h-1 w-8 rounded-full bg-outline-variant"
+          />
+        </div>
+
+        <div className="px-6 pb-2">
+          <p className="type-title-small truncate text-on-surface-variant">
+            {task.titulo}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onDelete("item")}
+          className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+        >
+          <DeleteIcon size={24} className="shrink-0 text-on-surface" />
+          <span className="type-body-large">
+            {isSeries ? "Excluir só esta" : "Excluir este item"}
+          </span>
+        </button>
+
+        {isSeries && (
           <button
             type="button"
-            onClick={onClose}
-            className={`${actionClass} bg-subtle text-fg`}
+            onClick={() => setConfirmingSeries(true)}
+            className="state-layer flex h-14 w-full items-center justify-between gap-4 px-6 text-left text-error"
           >
-            Cancelar
+            <span className="flex items-center gap-4">
+              <DeleteSweepIcon size={24} className="shrink-0 text-error" />
+              <span className="type-body-large">Excluir toda a série</span>
+            </span>
+            {totalInSeries !== null && totalInSeries > 0 && (
+              <span className="type-body-small text-error tabular-nums">
+                {totalInSeries} {totalInSeries === 1 ? "item" : "itens"}
+              </span>
+            )}
           </button>
-        </div>
-        {isSeries && (
-          <p className="mt-3 text-center text-xs text-muted">
-            Excluir a série remove os itens passados e futuros.
-          </p>
         )}
       </div>
     </div>
   );
 }
-
