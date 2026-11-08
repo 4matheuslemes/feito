@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AddIcon, CheckIcon, ExpandMoreIcon } from "@/components/icons";
+import { TextField } from "@/components/text-field";
 import {
   DAY_LETTERS,
   DAY_NAMES,
@@ -130,12 +131,6 @@ function M3Spinner() {
   );
 }
 
-const outlinedDateInputClass =
-  "peer type-body-large h-14 w-full rounded-xs border border-outline bg-transparent px-4 text-on-surface tabular-nums focus:border-2 focus:border-primary focus:px-[15px] focus:outline-none";
-
-const floatedCardLabelClass =
-  "type-body-small pointer-events-none absolute -top-2 left-3 bg-surface-container-low px-1 text-on-surface-variant transition-colors duration-150 peer-focus:text-primary";
-
 export function CreateForm() {
   const pathname = usePathname();
   const [sessionKey, setSessionKey] = useState(0);
@@ -262,8 +257,6 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     resetAllState();
   }
 
-  const textHasValue = text.length > 0;
-
   return (
     <div className="space-y-3">
       <header className="pb-2">
@@ -275,42 +268,18 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
 
       {phase === "input" && (
         <section className="rounded-lg bg-surface-container-low p-4 text-on-surface">
-          {/* Campo de contorno de várias linhas com rótulo flutuante */}
-          <div className="relative mt-1">
-            <textarea
-              id="texto"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              maxLength={500}
-              rows={5}
-              placeholder="Ex.: exercício 3x por semana até 31/12, pagar a conta de luz dia 10"
-              className={`peer type-body-large w-full resize-none rounded-xs border border-outline bg-transparent px-4 py-4 text-on-surface focus:border-2 focus:border-primary focus:px-[15px] focus:py-[15px] focus:outline-none ${
-                textHasValue
-                  ? "placeholder:text-on-surface-variant/60"
-                  : "placeholder:text-transparent focus:placeholder:text-on-surface-variant/60"
-              }`}
-            />
-            <label
-              htmlFor="texto"
-              className={`pointer-events-none absolute bg-surface-container-low px-1 transition-all duration-150 ${
-                textHasValue
-                  ? "type-body-small -top-2 left-3 text-on-surface-variant peer-focus:text-primary"
-                  : "type-body-large top-4 left-3 text-on-surface-variant peer-focus:-top-2 peer-focus:text-[12px] peer-focus:leading-4 peer-focus:tracking-[0.4px] peer-focus:text-primary"
-              }`}
-            >
-              O que você precisa fazer?
-            </label>
-          </div>
-
-          <div className="mt-1.5 flex items-start justify-between gap-4 px-4">
-            <p className="type-body-small text-on-surface-variant">
-              Evite dados sensíveis (números de conta, saldos, documentos). O
-              texto é enviado a um serviço de IA externo para ser interpretado.
-            </p>
-            <span className="type-body-small shrink-0 text-on-surface-variant tabular-nums">
-              {text.length}/500
-            </span>
-          </div>
+          <TextField
+            id="texto"
+            multiline
+            rows={5}
+            label="O que você precisa fazer?"
+            placeholder="Ex.: exercício 3x por semana até 31/12, pagar a conta de luz dia 10"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={500}
+            showCount
+            supportingText="Evite dados sensíveis (números de conta, saldos, documentos). O texto é enviado a um serviço de IA externo para ser interpretado."
+          />
 
           <div className="mt-4">
             <button
@@ -370,40 +339,22 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           <ul className="space-y-3">
             {drafts.map((draft, index) => {
               const { dates, error } = computed[index];
-              const titleHasValue = draft.titulo.length > 0;
               return (
                 <li
                   key={draft.key}
                   className="rounded-lg bg-surface-container-low p-4 text-on-surface"
                 >
-                  {/* Campo de contorno "Título" com rótulo flutuante */}
-                  <div className="relative mt-1">
-                    <input
-                      id={`t-${draft.key}`}
-                      type="text"
-                      value={draft.titulo}
-                      maxLength={200}
-                      placeholder="Ex.: Treino de força"
-                      onChange={(event) =>
-                        updateDraft(draft.key, { titulo: event.target.value })
-                      }
-                      className={`peer type-body-large h-14 w-full rounded-xs border border-outline bg-transparent px-4 text-on-surface focus:border-2 focus:border-primary focus:px-[15px] focus:outline-none ${
-                        titleHasValue
-                          ? "placeholder:text-on-surface-variant/60"
-                          : "placeholder:text-transparent focus:placeholder:text-on-surface-variant/60"
-                      }`}
-                    />
-                    <label
-                      htmlFor={`t-${draft.key}`}
-                      className={`pointer-events-none absolute bg-surface-container-low px-1 transition-all duration-150 ${
-                        titleHasValue
-                          ? "type-body-small -top-2 left-3 text-on-surface-variant peer-focus:text-primary"
-                          : "type-body-large top-4 left-3 text-on-surface-variant peer-focus:-top-2 peer-focus:text-[12px] peer-focus:leading-4 peer-focus:tracking-[0.4px] peer-focus:text-primary"
-                      }`}
-                    >
-                      Título
-                    </label>
-                  </div>
+                  <TextField
+                    id={`t-${draft.key}`}
+                    label="Título"
+                    placeholder="Ex.: Treino de força"
+                    value={draft.titulo}
+                    maxLength={200}
+                    error={draft.titulo.trim() === ""}
+                    onChange={(event) =>
+                      updateDraft(draft.key, { titulo: event.target.value })
+                    }
+                  />
 
                   {/* Botão segmentado "Única | Semanal" */}
                   <div
@@ -437,23 +388,17 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                   </div>
 
                   {draft.tipo === "unica" ? (
-                    <div className="relative mt-3">
-                      <input
-                        id={`d-${draft.key}`}
-                        type="date"
-                        value={draft.data}
-                        onChange={(event) =>
-                          updateDraft(draft.key, { data: event.target.value })
-                        }
-                        className={outlinedDateInputClass}
-                      />
-                      <label
-                        htmlFor={`d-${draft.key}`}
-                        className={floatedCardLabelClass}
-                      >
-                        Data
-                      </label>
-                    </div>
+                    <TextField
+                      id={`d-${draft.key}`}
+                      type="date"
+                      label="Data"
+                      value={draft.data}
+                      error={!isValidISODate(draft.data)}
+                      onChange={(event) =>
+                        updateDraft(draft.key, { data: event.target.value })
+                      }
+                      className="mt-3"
+                    />
                   ) : (
                     <div className="mt-3 space-y-4">
                       <div>
@@ -489,44 +434,34 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                       </div>
 
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="relative">
-                          <input
-                            id={`i-${draft.key}`}
-                            type="date"
-                            value={draft.inicio}
-                            onChange={(event) =>
-                              updateDraft(draft.key, {
-                                inicio: event.target.value,
-                              })
-                            }
-                            className={outlinedDateInputClass}
-                          />
-                          <label
-                            htmlFor={`i-${draft.key}`}
-                            className={floatedCardLabelClass}
-                          >
-                            Data inicial
-                          </label>
-                        </div>
-                        <div className="relative">
-                          <input
-                            id={`f-${draft.key}`}
-                            type="date"
-                            value={draft.fim}
-                            onChange={(event) =>
-                              updateDraft(draft.key, {
-                                fim: event.target.value,
-                              })
-                            }
-                            className={outlinedDateInputClass}
-                          />
-                          <label
-                            htmlFor={`f-${draft.key}`}
-                            className={floatedCardLabelClass}
-                          >
-                            Data final
-                          </label>
-                        </div>
+                        <TextField
+                          id={`i-${draft.key}`}
+                          type="date"
+                          label="Data inicial"
+                          value={draft.inicio}
+                          error={!isValidISODate(draft.inicio)}
+                          onChange={(event) =>
+                            updateDraft(draft.key, {
+                              inicio: event.target.value,
+                            })
+                          }
+                        />
+                        <TextField
+                          id={`f-${draft.key}`}
+                          type="date"
+                          label="Data final"
+                          value={draft.fim}
+                          error={
+                            !isValidISODate(draft.fim) ||
+                            (isValidISODate(draft.inicio) &&
+                              draft.fim < draft.inicio)
+                          }
+                          onChange={(event) =>
+                            updateDraft(draft.key, {
+                              fim: event.target.value,
+                            })
+                          }
+                        />
                       </div>
                     </div>
                   )}

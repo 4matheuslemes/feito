@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
-import { TaskItem } from "@/components/task-item";
+import { DayCard } from "@/components/day-card";
+import { TaskAltIcon } from "@/components/icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import {
@@ -39,7 +39,7 @@ export function HomeView() {
   const { tasks, setTasks, toggle, remove, toast } = useTasks();
   const [today, setToday] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("loading");
-  const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
+  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
 
   const fetchData = useCallback(async () => {
     const date = todayISO();
@@ -83,10 +83,6 @@ export function HomeView() {
     refresh();
   }
 
-  function toggleDayExpanded(date: string) {
-    setExpandedDays((prev) => ({ ...prev, [date]: !prev[date] }));
-  }
-
   const { overdue, days, done, total } = useMemo(() => {
     if (!today) return { overdue: [], days: [], done: 0, total: 0 };
     const late = tasks.filter((task) => task.data < today);
@@ -101,13 +97,48 @@ export function HomeView() {
     const sorted = [...groups.entries()].sort(([a], [b]) =>
       a.localeCompare(b),
     );
+    const nonEmptyDays = sorted.filter(([, items]) => items.length > 0);
     return {
       overdue: late,
-      days: sorted,
+      days: nonEmptyDays,
       done: upcoming.filter((task) => task.feito).length,
       total: upcoming.length,
     };
   }, [tasks, today]);
+
+  const allKeys = useMemo(() => {
+    const keys: string[] = [];
+    if (overdue.length > 0) keys.push("overdue");
+    for (const [date] of days) {
+      keys.push(date);
+    }
+    return keys;
+  }, [overdue.length, days]);
+
+  function isDayOpen(key: string, isTodayOrOverdue: boolean): boolean {
+    if (key in openOverrides) return openOverrides[key];
+    return isTodayOrOverdue;
+  }
+
+  function toggleDay(key: string, currentOpen: boolean) {
+    setOpenOverrides((prev) => ({ ...prev, [key]: !currentOpen }));
+  }
+
+  const allOpen =
+    allKeys.length > 0 &&
+    allKeys.every((key) => {
+      const isTodayOrOverdue = key === "overdue" || key === today;
+      return isDayOpen(key, isTodayOrOverdue);
+    });
+
+  function toggleAll() {
+    const nextState = !allOpen;
+    const nextOverrides: Record<string, boolean> = {};
+    for (const key of allKeys) {
+      nextOverrides[key] = nextState;
+    }
+    setOpenOverrides(nextOverrides);
+  }
 
   if (status === "loading") {
     return <TaskListSkeleton />;
@@ -167,6 +198,18 @@ export function HomeView() {
             style={{ width: `${percent}%` }}
           />
         </div>
+
+        {allKeys.length > 0 && (
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={toggleAll}
+              className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
+            >
+              {allOpen ? "Recolher tudo" : "Expandir tudo"}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Estado vazio da semana (item 7) */}
@@ -174,17 +217,14 @@ export function HomeView() {
         <section className="flex flex-col items-center rounded-lg bg-surface-container-low px-6 py-8 text-center">
           <TaskAltIcon size={48} className="text-outline" />
           <h2 className="type-title-medium mt-3 text-on-surface">
-            Semana livre
+            Nada para esta semana
           </h2>
-          <p className="type-body-medium mt-1 text-on-surface-variant">
-            Nenhum item agendado para os próximos 7 dias.
-          </p>
           <div className="mt-4">
             <Link
               href="/criar"
               className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-6 text-on-secondary-container"
             >
-              Criar itens para a semana
+              Criar itens
             </Link>
           </div>
         </section>
@@ -192,43 +232,23 @@ export function HomeView() {
 
       {/* Atrasadas no topo em error-container (item 7 e 8) */}
       {overdue.length > 0 && (
-        <section
-          aria-labelledby="overdue-title"
-          className="rounded-lg bg-error-container py-2 text-on-error-container"
-        >
-          <div className="flex items-center justify-between px-4 py-2">
-            <h2 id="overdue-title" className="type-title-medium">
-              Atrasadas
-            </h2>
-            <span className="type-body-small tabular-nums">
-              {overdue.length} {overdue.length === 1 ? "item" : "itens"}
-            </span>
-          </div>
-          <ul>
-            {overdue.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                overdueDate={formatShortWeekdayDay(task.data)}
-                tone="error"
-                showDelete
-                onToggle={toggle}
-                onDelete={remove}
-              />
-            ))}
-          </ul>
-        </section>
+        <DayCard
+          title="Atrasadas"
+          tone="error"
+          items={overdue}
+          expanded={isDayOpen("overdue", true)}
+          onToggle={() => toggleDay("overdue", isDayOpen("overdue", true))}
+          onTaskToggle={toggle}
+          onTaskDelete={remove}
+          overdueDate={formatShortWeekdayDay}
+        />
       )}
 
-      {/* Cartões de grupo por dia: hoje em primary-container, demais em surface-container-low (item 7 e 8) */}
+      {/* Cartões de grupo por dia (somente dias com itens) */}
       <div className="space-y-3">
         {days.map(([date, items]) => {
           const isToday = date === today;
           const isTomorrow = date === tomorrow;
-          const doneInDay = items.filter((task) => task.feito).length;
-          const allDone = items.length > 0 && doneInDay === items.length;
-          const isCollapsed = allDone && !expandedDays[date];
-
           const dayHeading = isToday
             ? "Hoje"
             : isTomorrow
@@ -238,90 +258,20 @@ export function HomeView() {
           const shortDateLabel =
             isToday || isTomorrow ? formatShortWeekdayDay(date) : null;
 
-          const cardClass = isToday
-            ? "rounded-lg bg-primary-container text-on-primary-container"
-            : "rounded-lg bg-surface-container-low text-on-surface";
-
-          const countClass = isToday
-            ? "text-on-primary-container/80"
-            : "text-on-surface-variant";
-
-          if (isCollapsed) {
-            return (
-              <section key={date} aria-label={dayHeading} className={cardClass}>
-                <button
-                  type="button"
-                  aria-expanded={false}
-                  onClick={() => toggleDayExpanded(date)}
-                  className="state-layer flex min-h-14 w-full items-center justify-between rounded-lg px-4 py-3 text-left"
-                >
-                  <span className="type-title-medium">{dayHeading}</span>
-                  <span
-                    className={`type-body-small flex items-center gap-1 tabular-nums ${countClass}`}
-                  >
-                    <span>
-                      {doneInDay} de {items.length}{" "}
-                      {items.length === 1 ? "concluído" : "concluídos"}
-                    </span>
-                    <ExpandMoreIcon size={20} />
-                  </span>
-                </button>
-              </section>
-            );
-          }
+          const isOpen = isDayOpen(date, isToday);
 
           return (
-            <section
+            <DayCard
               key={date}
-              aria-label={dayHeading}
-              className={`${cardClass} py-2`}
-            >
-              <div className="flex items-center justify-between gap-3 px-4 py-2">
-                {allDone ? (
-                  <button
-                    type="button"
-                    aria-expanded={true}
-                    onClick={() => toggleDayExpanded(date)}
-                    className="state-layer -ml-2 flex min-h-12 items-center gap-1 rounded-full px-2 text-left"
-                  >
-                    <span className="type-title-medium">{dayHeading}</span>
-                    <ExpandMoreIcon size={20} className="rotate-180" />
-                  </button>
-                ) : (
-                  <h2 className="type-title-medium">{dayHeading}</h2>
-                )}
-
-                <div
-                  className={`type-body-small flex shrink-0 items-center gap-2 tabular-nums ${countClass}`}
-                >
-                  {shortDateLabel && <span>{shortDateLabel}</span>}
-                  {items.length > 0 && (
-                    <span>
-                      {doneInDay} de {items.length}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {items.length === 0 ? (
-                <p className={`type-body-medium px-4 pb-2 pt-1 ${countClass}`}>
-                  Sem itens
-                </p>
-              ) : (
-                <ul>
-                  {items.map((task) => (
-                    <TaskItem
-                      key={task.id}
-                      task={task}
-                      tone={isToday ? "primary" : "default"}
-                      showDelete
-                      onToggle={toggle}
-                      onDelete={remove}
-                    />
-                  ))}
-                </ul>
-              )}
-            </section>
+              title={dayHeading}
+              dateLabel={shortDateLabel}
+              tone={isToday ? "primary" : "default"}
+              items={items}
+              expanded={isOpen}
+              onToggle={() => toggleDay(date, isOpen)}
+              onTaskToggle={toggle}
+              onTaskDelete={remove}
+            />
           );
         })}
       </div>

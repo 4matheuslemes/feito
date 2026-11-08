@@ -7,7 +7,7 @@ type ToastState = {
   onUndo?: () => void;
 };
 
-/** Aviso (snackbar) M3: inverse-surface, texto inverse-on-surface, ação em inverse-primary, canto 4px, min 48px, acima da barra flutuante (16px + 64px + 12px = 92px). */
+/** Aviso (snackbar) M3: inverse-surface, texto inverse-on-surface, ação em inverse-primary, canto 4px, min 48px, acima da barra flutuante (24px + 64px + 12px = 100px mais a área segura), z-index 40. */
 export function useToast() {
   const [toastState, setToastState] = useState<ToastState | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -28,7 +28,7 @@ export function useToast() {
   const element = toastState ? (
     <div
       role="alert"
-      className="animate-sheet-in elevation-m3 fixed inset-x-0 bottom-[calc(92px+env(safe-area-inset-bottom))] z-50 mx-auto flex min-h-12 w-[calc(100%-2rem)] max-w-[568px] items-center justify-between gap-2 rounded-xs bg-inverse-surface py-1 pl-4 pr-2 text-inverse-on-surface"
+      className="animate-sheet-in elevation-m3 fixed inset-x-0 bottom-[calc(100px+env(safe-area-inset-bottom))] z-40 mx-auto flex min-h-12 w-[calc(100%-2rem)] max-w-[568px] items-center justify-between gap-2 rounded-xs bg-inverse-surface py-1 pl-4 pr-2 text-inverse-on-surface"
     >
       <span className="type-body-medium py-2">{toastState.text}</span>
       {toastState.onUndo && (

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { MailIcon, TextField } from "@/components/text-field";
 import { createClient } from "@/lib/supabase/client";
 
 type State = "idle" | "sending" | "sent" | "error";
@@ -44,37 +45,24 @@ export function LoginForm() {
     setState(error ? "error" : "sent");
   }
 
-  const hasValue = email.length > 0;
   const isDisabled = state === "sending" || email.trim() === "";
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <div className="relative">
-        <input
-          id="email"
-          type="email"
-          required
-          autoComplete="email"
-          placeholder="voce@exemplo.com"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className={`peer type-body-large h-14 w-full rounded-xs border border-outline bg-transparent px-4 text-on-surface focus:border-2 focus:border-primary focus:px-[15px] focus:outline-none ${
-            hasValue
-              ? "placeholder:text-on-surface-variant/60"
-              : "placeholder:text-transparent focus:placeholder:text-on-surface-variant/60"
-          }`}
-        />
-        <label
-          htmlFor="email"
-          className={`pointer-events-none absolute bg-surface px-1 transition-all duration-150 ${
-            hasValue
-              ? "type-body-small -top-2 left-3 text-on-surface-variant peer-focus:text-primary"
-              : "type-body-large top-4 left-3 text-on-surface-variant peer-focus:-top-2 peer-focus:text-[12px] peer-focus:leading-4 peer-focus:tracking-[0.4px] peer-focus:text-primary"
-          }`}
-        >
-          E-mail
-        </label>
-      </div>
+      <TextField
+        id="email"
+        type="email"
+        label="E-mail"
+        placeholder="voce@exemplo.com"
+        required
+        autoComplete="email"
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+        leadingIcon={<MailIcon size={24} />}
+        error={state === "error"}
+        disabled={state === "sending"}
+        containerClass="bg-surface"
+      />
 
       <button
         type="submit"

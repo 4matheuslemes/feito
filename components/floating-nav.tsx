@@ -133,8 +133,8 @@ export function FloatingNav() {
   const barWidth = effectiveCollapsed ? 64 : isCreate ? 116 : 188;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(16px+env(safe-area-inset-bottom))] z-30">
-      <div className="mx-auto flex h-16 max-w-[600px] items-center justify-between px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-30">
+      <div className="mx-auto flex h-16 max-w-[600px] items-center justify-center gap-3 px-4">
         {/* Barra de destinos (à esquerda) */}
         <nav
           aria-label="Principal"

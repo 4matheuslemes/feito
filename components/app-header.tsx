@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { FeitoMark } from "@/components/feito-mark";
@@ -25,11 +26,16 @@ export function AppHeader() {
 
   useEffect(() => {
     if (!open) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") setOpen(false);
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   async function signOut() {
@@ -61,66 +67,70 @@ export function AppHeader() {
         </button>
       </div>
 
-      {open && (
-        <div
-          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-scrim/32"
-          onClick={() => setOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ajustes"
-            className="animate-sheet-in w-full max-w-[600px] rounded-t-xl bg-surface-container-high pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex justify-center py-4">
-              <div
-                aria-hidden="true"
-                className="h-1 w-8 rounded-full bg-outline-variant"
-              />
-            </div>
-
-            <p className="type-title-small px-6 pb-2 text-on-surface-variant">
-              Tema
-            </p>
-
-            <div role="radiogroup" aria-label="Tema">
-              {THEME_OPTIONS.map((option) => {
-                const active = currentTheme === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => setTheme(option.value)}
-                    className="state-layer flex h-14 w-full items-center justify-between px-6 text-left text-on-surface"
-                  >
-                    <span className="type-body-large">{option.label}</span>
-                    {active && (
-                      <CheckIcon size={24} className="text-primary" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mx-4 my-2 border-t border-outline-variant" />
-
-            <button
-              type="button"
-              onClick={signOut}
-              disabled={leaving}
-              className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface disabled:opacity-38"
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-end justify-center">
+            <div
+              className="animate-fade-in fixed inset-0 z-[60] bg-scrim/32"
+              onClick={() => setOpen(false)}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Ajustes"
+              className="animate-sheet-in relative z-[70] w-full max-w-[600px] rounded-t-xl bg-surface-container-high pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+              onClick={(event) => event.stopPropagation()}
             >
-              <LogoutIcon size={24} className="text-on-surface-variant" />
-              <span className="type-body-large">
-                {leaving ? "Saindo…" : "Sair"}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
+              <div className="flex justify-center py-4">
+                <div
+                  aria-hidden="true"
+                  className="h-1 w-8 rounded-full bg-outline-variant"
+                />
+              </div>
+
+              <p className="type-title-small px-6 pb-2 text-on-surface-variant">
+                Tema
+              </p>
+
+              <div role="radiogroup" aria-label="Tema">
+                {THEME_OPTIONS.map((option) => {
+                  const active = currentTheme === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setTheme(option.value)}
+                      className="state-layer flex h-14 w-full items-center justify-between px-6 text-left text-on-surface"
+                    >
+                      <span className="type-body-large">{option.label}</span>
+                      {active && (
+                        <CheckIcon size={24} className="text-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mx-4 my-2 border-t border-outline-variant" />
+
+              <button
+                type="button"
+                onClick={signOut}
+                disabled={leaving}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface disabled:opacity-38"
+              >
+                <LogoutIcon size={24} className="text-on-surface-variant" />
+                <span className="type-body-large">
+                  {leaving ? "Saindo…" : "Sair"}
+                </span>
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </header>
   );
 }

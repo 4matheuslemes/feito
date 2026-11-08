@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { DeleteIcon, DeleteSweepIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
@@ -22,11 +23,16 @@ export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
   const [confirmingSeries, setConfirmingSeries] = useState(false);
 
   useEffect(() => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -46,18 +52,21 @@ export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
     };
   }, [task.serie_id]);
 
+  if (typeof document === "undefined") return null;
+
   if (confirmingSeries) {
-    return (
-      <div
-        className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim/32 p-4"
-        onClick={onClose}
-      >
+    return createPortal(
+      <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+        <div
+          className="animate-fade-in fixed inset-0 z-[60] bg-scrim/32"
+          onClick={onClose}
+        />
         <div
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-series-title"
           aria-describedby="confirm-series-desc"
-          className="animate-dialog-in w-full max-w-[360px] rounded-xl bg-surface-container-high p-6 text-on-surface"
+          className="animate-dialog-in relative z-[70] w-full max-w-[360px] rounded-xl bg-surface-container-high p-6 text-on-surface"
           onClick={(event) => event.stopPropagation()}
         >
           <h2 id="confirm-series-title" className="type-headline-small">
@@ -90,20 +99,22 @@ export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
             </button>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
-  return (
-    <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-scrim/32"
-      onClick={onClose}
-    >
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-end justify-center">
+      <div
+        className="animate-fade-in fixed inset-0 z-[60] bg-scrim/32"
+        onClick={onClose}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Opções de ${task.titulo}`}
-        className="animate-sheet-in w-full max-w-[600px] rounded-t-xl bg-surface-container-low pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        className="animate-sheet-in relative z-[70] w-full max-w-[600px] rounded-t-xl bg-surface-container-low pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex justify-center py-4">
@@ -148,6 +159,7 @@ export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
           </button>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { DayCard } from "@/components/day-card";
 import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
-import { TaskItem } from "@/components/task-item";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import {
@@ -96,6 +96,7 @@ export function AgendaView() {
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
     {},
   );
+  const [dayOverrides, setDayOverrides] = useState<Record<string, boolean>>({});
   const didInitialScroll = useRef(false);
 
   const fetchData = useCallback(async () => {
@@ -247,15 +248,14 @@ export function AgendaView() {
 
       if (!isExpanded) {
         setMonthOverrides((prev) => ({ ...prev, [monthKey]: true }));
-        requestAnimationFrame(() => {
-          const el = document.getElementById(`agenda-day-${targetDate}`);
-          el?.scrollIntoView({ behavior: "instant", block: "start" });
-        });
-        return;
       }
 
-      const el = document.getElementById(`agenda-day-${targetDate}`);
-      el?.scrollIntoView({ behavior: "instant", block: "start" });
+      setDayOverrides((prev) => ({ ...prev, [targetDate]: true }));
+
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`agenda-day-${targetDate}`);
+        el?.scrollIntoView({ behavior: "instant", block: "start" });
+      });
     },
     [monthOverrides, today],
   );
@@ -421,8 +421,6 @@ export function AgendaView() {
                     ({
                       date,
                       items,
-                      doneCount: dayDone,
-                      totalCount: dayTotal,
                       hasUnfinishedOverdue,
                     }) => {
                       const isToday = date === today;
@@ -439,65 +437,39 @@ export function AgendaView() {
                           ? formatShortWeekdayDay(date)
                           : null;
 
-                      const cardClass = isToday
-                        ? "rounded-lg bg-primary-container text-on-primary-container"
-                        : "rounded-lg bg-surface-container-low text-on-surface";
-
-                      const countClass = isToday
-                        ? "text-on-primary-container/80"
-                        : "text-on-surface-variant";
-
                       const headingDateClass = hasUnfinishedOverdue
                         ? "text-error"
-                        : "";
+                        : undefined;
 
-                      const intrinsicHeight = 52 + items.length * 56;
+                      const isDayExpanded = dayOverrides[date] ?? true;
+                      const intrinsicHeight = isDayExpanded
+                        ? 56 + items.length * 56
+                        : 56;
 
                       return (
-                        <section
+                        <DayCard
                           key={date}
                           id={`agenda-day-${date}`}
-                          data-day={date}
-                          aria-label={dayHeading}
-                          className={`${cardClass} scroll-mt-20 py-2`}
+                          title={dayHeading}
+                          dateLabel={shortDateLabel}
+                          tone={isToday ? "primary" : "default"}
+                          headingDateClass={headingDateClass}
+                          items={items}
+                          expanded={isDayExpanded}
+                          onToggle={() =>
+                            setDayOverrides((prev) => ({
+                              ...prev,
+                              [date]: !(prev[date] ?? true),
+                            }))
+                          }
+                          onTaskToggle={toggle}
+                          onTaskDelete={remove}
+                          className="scroll-mt-20"
                           style={{
                             contentVisibility: "auto",
                             containIntrinsicSize: `auto ${intrinsicHeight}px`,
                           }}
-                        >
-                          <div className="flex items-center justify-between gap-3 px-4 py-2">
-                            <h3
-                              className={`type-title-medium ${headingDateClass}`}
-                            >
-                              {dayHeading}
-                            </h3>
-                            <div
-                              className={`type-body-small flex shrink-0 items-center gap-2 tabular-nums ${countClass}`}
-                            >
-                              {shortDateLabel && (
-                                <span className={headingDateClass}>
-                                  {shortDateLabel}
-                                </span>
-                              )}
-                              <span>
-                                {dayDone} de {dayTotal}
-                              </span>
-                            </div>
-                          </div>
-
-                          <ul>
-                            {items.map((task) => (
-                              <TaskItem
-                                key={task.id}
-                                task={task}
-                                tone={isToday ? "primary" : "default"}
-                                showDelete
-                                onToggle={toggle}
-                                onDelete={remove}
-                              />
-                            ))}
-                          </ul>
-                        </section>
+                        />
                       );
                     },
                   )}
