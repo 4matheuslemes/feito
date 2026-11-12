@@ -2,7 +2,10 @@
 
 import { memo, useState } from "react";
 import { DeleteSheet, type DeleteScope } from "@/components/delete-sheet";
+import { EditTaskSheet } from "@/components/edit-task-sheet";
 import { MoreVertIcon } from "@/components/icons";
+import { formatMoney } from "@/lib/money";
+import { hasValue } from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
 type Props = {
@@ -30,6 +33,16 @@ function TaskItemBase({
   onDelete,
 }: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+
+  const showMoney = hasValue(task);
+  const moneyLabel = showMoney
+    ? task.tipo === "entrada"
+      ? formatMoney(task.valor, { signed: true })
+      : formatMoney(-Math.abs(task.valor))
+    : null;
+  const moneyClass =
+    task.tipo === "entrada" ? "text-primary" : "text-on-surface-variant";
 
   const uncheckedBorderClass =
     tone === "error"
@@ -118,6 +131,14 @@ function TaskItemBase({
         </span>
       )}
 
+      {moneyLabel && (
+        <span
+          className={`type-label-large shrink-0 whitespace-nowrap pr-1 tabular-nums ${moneyClass}`}
+        >
+          {moneyLabel}
+        </span>
+      )}
+
       {showDelete && onDelete && (
         <button
           type="button"
@@ -134,11 +155,19 @@ function TaskItemBase({
           task={task}
           seriesCount={seriesCount}
           onClose={() => setSheetOpen(false)}
+          onEdit={() => {
+            setSheetOpen(false);
+            setEditOpen(true);
+          }}
           onDelete={(scope) => {
             setSheetOpen(false);
             onDelete(task, scope);
           }}
         />
+      )}
+
+      {editOpen && (
+        <EditTaskSheet task={task} onClose={() => setEditOpen(false)} />
       )}
     </li>
   );

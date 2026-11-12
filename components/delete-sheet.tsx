@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { DeleteIcon, DeleteSweepIcon } from "@/components/icons";
+import { DeleteIcon, DeleteSweepIcon, EditIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
 
@@ -12,10 +12,11 @@ type Props = {
   task: Task;
   seriesCount?: number;
   onClose: () => void;
+  onEdit?: () => void;
   onDelete: (scope: DeleteScope) => void;
 };
 
-export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
+export function DeleteSheet({ task, seriesCount, onClose, onEdit, onDelete }: Props) {
   const isSeries = task.serie_id !== null;
   const [totalInSeries, setTotalInSeries] = useState<number | null>(
     seriesCount ?? null,
@@ -129,6 +130,17 @@ export function DeleteSheet({ task, seriesCount, onClose, onDelete }: Props) {
             {task.titulo}
           </p>
         </div>
+
+        {onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+          >
+            <EditIcon size={24} className="shrink-0 text-on-surface" />
+            <span className="type-body-large">Editar</span>
+          </button>
+        )}
 
         <button
           type="button"

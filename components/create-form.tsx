@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AddIcon, CheckIcon, ExpandMoreIcon } from "@/components/icons";
+import {
+  PlanSelectField,
+  ValueTypeSegmented,
+} from "@/components/edit-task-sheet";
 import { TextField } from "@/components/text-field";
-import { useTasksActions } from "@/components/tasks-provider";
+import { useTasksActions, useTasksState } from "@/components/tasks-provider";
 import {
   DAY_LETTERS,
   DAY_NAMES,
@@ -15,8 +19,10 @@ import {
   isValidISODate,
   todayISO,
 } from "@/lib/dates";
+import { parseMoney } from "@/lib/money";
+import { mapTaskRow } from "@/lib/plans";
 import { createClient } from "@/lib/supabase/client";
-import type { InterpretedItem, ItemKind, Task } from "@/lib/types";
+import type { InterpretedItem, ItemKind, TipoValor } from "@/lib/types";
 
 type Draft = {
   key: string;
@@ -26,6 +32,9 @@ type Draft = {
   dias: number[];
   inicio: string;
   fim: string;
+  valor: string;
+  tipoValor: TipoValor;
+  planoId: string;
 };
 
 type Phase = "input" | "preview";
@@ -45,6 +54,9 @@ function blankDraft(today: string): Draft {
     dias: [],
     inicio: today,
     fim: "",
+    valor: "",
+    tipoValor: "saida",
+    planoId: "",
   };
 }
 
@@ -60,6 +72,9 @@ function fromInterpreted(item: InterpretedItem, today: string): Draft {
     dias: item.dias_da_semana,
     inicio: item.data_inicio,
     fim: item.data_fim,
+    valor: "",
+    tipoValor: "saida",
+    planoId: "",
   };
 }
 
@@ -69,9 +84,16 @@ function computeDates(draft: Draft): { dates: string[]; error: string | null } {
     return { dates: [], error: "Informe o título." };
   }
   if (draft.tipo === "unica") {
-    return isValidISODate(draft.data)
-      ? { dates: [draft.data], error: null }
-      : { dates: [], error: "Informe a data." };
+    if (!isValidISODate(draft.data)) {
+      return { dates: [], error: "Informe a data." };
+    }
+    if (draft.valor.trim() !== "") {
+      const parsedValor = parseMoney(draft.valor);
+      if (parsedValor === null || parsedValor <= 0) {
+        return { dates: [], error: "Informe um valor válido." };
+      }
+    }
+    return { dates: [draft.data], error: null };
   }
   if (draft.dias.length === 0) {
     return { dates: [], error: "Selecione ao menos um dia da semana." };
@@ -100,6 +122,12 @@ function computeDates(draft: Draft): { dates: string[]; error: string | null } {
       dates: [],
       error: "Nenhuma data no período corresponde aos dias escolhidos.",
     };
+  }
+  if (draft.valor.trim() !== "") {
+    const parsedValor = parseMoney(draft.valor);
+    if (parsedValor === null || parsedValor <= 0) {
+      return { dates: [], error: "Informe um valor válido." };
+    }
   }
   return { dates, error: null };
 }
@@ -151,6 +179,7 @@ export function CreateForm() {
 
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
+  const { plans } = useTasksState();
   const { addMany, refetch } = useTasksActions();
 
   const [phase, setPhase] = useState<Phase>("input");
@@ -231,16 +260,47 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     if (!canSave) return;
     setSaving(true);
     setSaveError(null);
-    const rows: { titulo: string; data: string; feito: boolean; serie_id: string | null }[] = [];
+    const rows: {
+      titulo: string;
+      data: string;
+      feito: boolean;
+      serie_id: string | null;
+      valor: number | null;
+      tipo: TipoValor | null;
+      plano_id: string | null;
+    }[] = [];
     drafts.forEach((draft, index) => {
       const titulo = draft.titulo.trim();
+      const rawValor = draft.valor.trim();
+      const parsedValor = rawValor === "" ? null : parseMoney(rawValor);
+      const valor =
+        parsedValor !== null && parsedValor > 0 ? parsedValor : null;
+      const tipo: TipoValor | null = valor !== null ? draft.tipoValor : null;
+      const plano_id = draft.planoId || null;
+
       if (draft.tipo === "unica") {
-        rows.push({ titulo, data: draft.data, feito: false, serie_id: null });
+        rows.push({
+          titulo,
+          data: draft.data,
+          feito: false,
+          serie_id: null,
+          valor,
+          tipo,
+          plano_id,
+        });
         return;
       }
       const serieId = crypto.randomUUID();
       computed[index].dates.forEach((date) =>
-        rows.push({ titulo, data: date, feito: false, serie_id: serieId }),
+        rows.push({
+          titulo,
+          data: date,
+          feito: false,
+          serie_id: serieId,
+          valor,
+          tipo,
+          plano_id,
+        }),
       );
     });
     // Grava direto no Supabase e recebe as linhas criadas para o store (sem refresh da página).
@@ -253,7 +313,9 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
       setSaving(false);
       return;
     }
-    const created = (data ?? []) as Task[];
+    const created = (data ?? []).map((row) =>
+      mapTaskRow(row as Record<string, unknown>),
+    );
     addMany(created);
     if (created.length < rows.length) void refetch();
     resetAllState();
@@ -473,6 +535,43 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                       </div>
                     </div>
                   )}
+
+                  <TextField
+                    id={`v-${draft.key}`}
+                    label="Valor"
+                    prefix="R$"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    value={draft.valor}
+                    error={
+                      draft.valor.trim() !== "" &&
+                      (parseMoney(draft.valor) ?? 0) <= 0
+                    }
+                    onChange={(event) =>
+                      updateDraft(draft.key, { valor: event.target.value })
+                    }
+                    className="mt-3"
+                  />
+
+                  {draft.valor.trim() !== "" && (
+                    <ValueTypeSegmented
+                      value={draft.tipoValor}
+                      onChange={(next) =>
+                        updateDraft(draft.key, { tipoValor: next })
+                      }
+                      className="mt-2"
+                    />
+                  )}
+
+                  <PlanSelectField
+                    id={`p-${draft.key}`}
+                    value={draft.planoId}
+                    onChange={(next) =>
+                      updateDraft(draft.key, { planoId: next })
+                    }
+                    plans={plans}
+                    className="mt-3"
+                  />
 
                   {error ? (
                     <p className="type-body-small mt-3 text-error">{error}</p>

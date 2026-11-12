@@ -39,6 +39,8 @@ export type TextFieldProps = {
   supportingText?: React.ReactNode;
   error?: boolean | string | null;
   leadingIcon?: React.ReactNode;
+  /** Prefixo curto exibido dentro do campo quando o rótulo flutua (ex.: "R$"). */
+  prefix?: string;
   /** Classe de fundo do contêiner pai para "cortar" a borda superior sob o rótulo flutuante (padrão: bg-surface-container-low). */
   containerClass?: string;
   className?: string;
@@ -62,6 +64,7 @@ export function TextField({
   supportingText,
   error,
   leadingIcon,
+  prefix,
   containerClass = "bg-surface-container-low",
   className,
 }: TextFieldProps) {
@@ -124,9 +127,11 @@ export function TextField({
     ? isDate
       ? "pl-12 pr-12"
       : "pl-12 pr-4"
-    : isDate
-      ? "pl-4 pr-12"
-      : "px-4";
+    : prefix
+      ? "pl-11 pr-4"
+      : isDate
+        ? "pl-4 pr-12"
+        : "px-4";
 
   // Placeholder visível apenas quando o rótulo está flutuando
   const placeholderClass = isFloated
@@ -155,6 +160,17 @@ export function TextField({
             }`}
           >
             {leadingIcon}
+          </span>
+        )}
+
+        {!leadingIcon && prefix && (
+          <span
+            aria-hidden="true"
+            className={`type-body-large pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 select-none transition-opacity duration-150 motion-reduce:transition-none ${
+              isFloated ? "opacity-100" : "opacity-0"
+            } ${disabled ? "text-on-surface/38" : "text-on-surface-variant"}`}
+          >
+            {prefix}
           </span>
         )}
 
