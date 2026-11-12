@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { memo, useId } from "react";
 import { CheckIcon, ExpandMoreIcon } from "@/components/icons";
 import { TaskItem } from "@/components/task-item";
 import type { DeleteScope } from "@/components/delete-sheet";
@@ -14,15 +14,18 @@ export type DayCardProps = {
   headingDateClass?: string;
   items: Task[];
   expanded: boolean;
-  onToggle: () => void;
+  /** Chave devolvida em onToggle (permite um único callback estável por tela). */
+  toggleKey: string;
+  onToggle: (key: string) => void;
   onTaskToggle: (task: Task) => void;
   onTaskDelete: (task: Task, scope: DeleteScope) => void;
   overdueDate?: (date: string) => string;
   className?: string;
-  style?: React.CSSProperties;
+  /** Pula a renderização do cartão fora da tela (content-visibility) em listas longas. */
+  deferRender?: boolean;
 };
 
-export function DayCard({
+function DayCardBase({
   id,
   title,
   dateLabel,
@@ -30,12 +33,13 @@ export function DayCard({
   headingDateClass,
   items,
   expanded,
+  toggleKey,
   onToggle,
   onTaskToggle,
   onTaskDelete,
   overdueDate,
   className,
-  style,
+  deferRender,
 }: DayCardProps) {
   const contentId = useId();
 
@@ -68,13 +72,20 @@ export function DayCard({
       id={id}
       aria-label={title}
       className={`rounded-lg ${cardClass} overflow-hidden ${className ?? ""}`}
-      style={style}
+      style={
+        deferRender
+          ? {
+              contentVisibility: "auto",
+              containIntrinsicSize: `auto ${expanded ? 56 + items.length * 56 : 56}px`,
+            }
+          : undefined
+      }
     >
       <button
         type="button"
         aria-expanded={expanded}
         aria-controls={contentId}
-        onClick={onToggle}
+        onClick={() => onToggle(toggleKey)}
         className="state-layer flex h-14 w-full items-center justify-between px-4 text-left"
       >
         <span
@@ -131,3 +142,33 @@ export function DayCard({
   );
 }
 
+function sameItems(a: Task[], b: Task[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Só re-renderiza quando algo do cartão muda de fato (itens comparados por identidade). */
+function propsEqual(prev: DayCardProps, next: DayCardProps): boolean {
+  return (
+    prev.id === next.id &&
+    prev.title === next.title &&
+    prev.dateLabel === next.dateLabel &&
+    prev.tone === next.tone &&
+    prev.headingDateClass === next.headingDateClass &&
+    prev.expanded === next.expanded &&
+    prev.toggleKey === next.toggleKey &&
+    prev.onToggle === next.onToggle &&
+    prev.onTaskToggle === next.onTaskToggle &&
+    prev.onTaskDelete === next.onTaskDelete &&
+    prev.overdueDate === next.overdueDate &&
+    prev.className === next.className &&
+    prev.deferRender === next.deferRender &&
+    sameItems(prev.items, next.items)
+  );
+}
+
+export const DayCard = memo(DayCardBase, propsEqual);

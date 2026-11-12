@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AddIcon, CheckIcon, ExpandMoreIcon } from "@/components/icons";
 import { TextField } from "@/components/text-field";
+import { useTasksActions } from "@/components/tasks-provider";
 import {
   DAY_LETTERS,
   DAY_NAMES,
@@ -15,7 +16,7 @@ import {
   todayISO,
 } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/client";
-import type { InterpretedItem, ItemKind } from "@/lib/types";
+import type { InterpretedItem, ItemKind, Task } from "@/lib/types";
 
 type Draft = {
   key: string;
@@ -150,6 +151,7 @@ export function CreateForm() {
 
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
+  const { addMany, refetch } = useTasksActions();
 
   const [phase, setPhase] = useState<Phase>("input");
   const [text, setText] = useState("");
@@ -241,16 +243,22 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
         rows.push({ titulo, data: date, feito: false, serie_id: serieId }),
       );
     });
-    const { error } = await createClient().from("tarefas").insert(rows);
+    // Grava direto no Supabase e recebe as linhas criadas para o store (sem refresh da página).
+    const { data, error } = await createClient()
+      .from("tarefas")
+      .insert(rows)
+      .select();
     if (error) {
       setSaveError("Não foi possível salvar. Tente novamente.");
       setSaving(false);
       return;
     }
+    const created = (data ?? []) as Task[];
+    addMany(created);
+    if (created.length < rows.length) void refetch();
     resetAllState();
     onSaved();
     router.push("/");
-    router.refresh();
   }
 
   function startOver() {

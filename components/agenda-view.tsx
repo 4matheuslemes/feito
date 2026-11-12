@@ -6,19 +6,10 @@ import { DayCard } from "@/components/day-card";
 import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import {
-  addDaysISO,
-  formatLongBR,
-  parseISODate,
-  todayISO,
-} from "@/lib/dates";
-import { createClient } from "@/lib/supabase/client";
+import { addDaysISO, formatLongBR, parseISODate } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 
-type Status = "loading" | "error" | "ready";
 type FilterKind = "todos" | "pendentes" | "concluidos";
-
-const PAGE_SIZE = 1000;
 
 const SHORT_WEEKDAYS = [
   "dom",
@@ -63,35 +54,9 @@ function formatMonthHeading(monthKey: string): string {
   return `${MONTH_NAMES[monthIndex] ?? month} de ${year}`;
 }
 
-function compareTasks(a: Task, b: Task): number {
-  const byDate = a.data.localeCompare(b.data);
-  if (byDate !== 0) return byDate;
-  const byTitle = a.titulo.localeCompare(b.titulo, "pt-BR");
-  if (byTitle !== 0) return byTitle;
-  return a.id.localeCompare(b.id);
-}
-
-/** Mescla tarefas por id sem perder atualizações e mantendo a ordenação por data e título. */
-function mergeTasksById(existing: Task[], incoming: Task[]): Task[] {
-  if (existing.length === 0) return incoming;
-  const map = new Map<string, Task>();
-  for (const item of existing) {
-    map.set(item.id, item);
-  }
-  const incomingIds = new Set<string>();
-  for (const item of incoming) {
-    incomingIds.add(item.id);
-    map.set(item.id, item);
-  }
-  return [...map.values()]
-    .filter((item) => incomingIds.has(item.id))
-    .sort(compareTasks);
-}
-
 export function AgendaView() {
-  const { tasks, setTasks, toggle, remove, toast } = useTasks();
-  const [today, setToday] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
+  // Tudo vem do store único (ordenado por data e título); a Agenda só filtra e agrupa.
+  const { tasks, status, today, toggle, remove, refetch } = useTasks();
   const [filter, setFilter] = useState<FilterKind>("todos");
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
     {},
@@ -99,52 +64,12 @@ export function AgendaView() {
   const [dayOverrides, setDayOverrides] = useState<Record<string, boolean>>({});
   const didInitialScroll = useRef(false);
 
-  const fetchData = useCallback(async () => {
-    const start = todayISO();
-    const supabase = createClient();
-    const all: Task[] = [];
-    let from = 0;
-
-    while (true) {
-      const { data, error } = await supabase
-        .from("tarefas")
-        .select("id, titulo, data, feito, serie_id")
-        .order("data", { ascending: true })
-        .order("titulo", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-
-      if (error || !data) return null;
-
-      all.push(...(data as Task[]));
-      if (data.length < PAGE_SIZE) break;
-      from += PAGE_SIZE;
-    }
-
-    all.sort(compareTasks);
-    return { start, tasks: all };
+  const toggleDay = useCallback((date: string) => {
+    setDayOverrides((prev) => ({
+      ...prev,
+      [date]: !(prev[date] ?? true),
+    }));
   }, []);
-
-  const refresh = useCallback(() => {
-    void fetchData().then((result) => {
-      if (!result) {
-        setStatus("error");
-        return;
-      }
-      setToday(result.start);
-      setTasks((prev) => mergeTasksById(prev, result.tasks));
-      setStatus("ready");
-    });
-  }, [fetchData, setTasks]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  function retry() {
-    setStatus("loading");
-    refresh();
-  }
 
   // Contagens globais do cabeçalho
   const { totalCount, pendingCount } = useMemo(() => {
@@ -262,18 +187,19 @@ export function AgendaView() {
 
   // Ao abrir a Agenda, rola (sem animação) até hoje ou até o próximo dia com itens
   useEffect(() => {
-    if (status !== "ready" || didInitialScroll.current) return;
+    if (status !== "ready" || !today || didInitialScroll.current) return;
     didInitialScroll.current = true;
     if (!anchorDate) return;
     requestAnimationFrame(() => {
       const el = document.getElementById(`agenda-day-${anchorDate}`);
       el?.scrollIntoView({ behavior: "instant", block: "start" });
     });
-  }, [status, anchorDate]);
+  }, [status, today, anchorDate]);
 
-  if (status === "loading") return <TaskListSkeleton />;
+  // Esqueleto só na primeiríssima abertura (sem cópia local).
+  if (status === "loading" || !today) return <TaskListSkeleton />;
 
-  if (status === "error" || !today) {
+  if (status === "error") {
     return (
       <div className="rounded-lg bg-surface-container-low p-6 text-center">
         <p className="type-body-medium mb-4 text-on-surface-variant">
@@ -281,7 +207,7 @@ export function AgendaView() {
         </p>
         <button
           type="button"
-          onClick={retry}
+          onClick={() => void refetch()}
           className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-6 text-on-primary"
         >
           Tentar novamente
@@ -302,8 +228,6 @@ export function AgendaView() {
 
   return (
     <div className="space-y-3">
-      {toast}
-
       {/* Cabeçalho da página igual ao da Home + botão tonal "Hoje" */}
       <header className="flex items-start justify-between gap-3 pb-1">
         <div>
@@ -442,9 +366,6 @@ export function AgendaView() {
                         : undefined;
 
                       const isDayExpanded = dayOverrides[date] ?? true;
-                      const intrinsicHeight = isDayExpanded
-                        ? 56 + items.length * 56
-                        : 56;
 
                       return (
                         <DayCard
@@ -456,19 +377,12 @@ export function AgendaView() {
                           headingDateClass={headingDateClass}
                           items={items}
                           expanded={isDayExpanded}
-                          onToggle={() =>
-                            setDayOverrides((prev) => ({
-                              ...prev,
-                              [date]: !(prev[date] ?? true),
-                            }))
-                          }
+                          toggleKey={date}
+                          onToggle={toggleDay}
                           onTaskToggle={toggle}
                           onTaskDelete={remove}
                           className="scroll-mt-20"
-                          style={{
-                            contentVisibility: "auto",
-                            containIntrinsicSize: `auto ${intrinsicHeight}px`,
-                          }}
+                          deferRender
                         />
                       );
                     },

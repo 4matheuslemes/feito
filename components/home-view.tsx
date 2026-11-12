@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { DayCard } from "@/components/day-card";
-import { TaskAltIcon } from "@/components/icons";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  TaskAltIcon,
+} from "@/components/icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import {
@@ -11,12 +15,8 @@ import {
   formatLongBR,
   formatShortBR,
   parseISODate,
-  todayISO,
 } from "@/lib/dates";
-import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
-
-type Status = "loading" | "error" | "ready";
 
 const WEEK_DAYS = 7;
 const SHORT_WEEKDAYS = [
@@ -35,76 +35,57 @@ function formatShortWeekdayDay(iso: string): string {
   return `${SHORT_WEEKDAYS[d.getDay()]} ${d.getDate()}`;
 }
 
+/** Ordem da Home dentro do dia: a de criação (a mesma de antes), depois título e id. */
+function compareForHome(a: Task, b: Task): number {
+  if (a.data !== b.data) return a.data < b.data ? -1 : 1;
+  const byCreated = (a.criado_em ?? "").localeCompare(b.criado_em ?? "");
+  if (byCreated !== 0) return byCreated;
+  const byTitle = a.titulo.localeCompare(b.titulo, "pt-BR");
+  if (byTitle !== 0) return byTitle;
+  return a.id.localeCompare(b.id);
+}
+
 export function HomeView() {
-  const { tasks, setTasks, toggle, remove, toast } = useTasks();
-  const [today, setToday] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
+  const { tasks, status, today, toggle, remove, refetch } = useTasks();
+  // Âncora da janela: null acompanha "hoje".
+  const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
 
-  const fetchData = useCallback(async () => {
-    const date = todayISO();
-    const end = addDaysISO(date, WEEK_DAYS - 1);
-    // Uma única consulta: atrasadas (não feitas) + próximos 7 dias.
-    const { data, error } = await createClient()
-      .from("tarefas")
-      .select("*")
-      .or(
-        `and(data.lt.${date},feito.eq.false),and(data.gte.${date},data.lte.${end})`,
-      )
-      .order("data", { ascending: true })
-      .order("criado_em", { ascending: true });
-    return error ? null : { date, tasks: data as Task[] };
-  }, []);
+  const anchor = anchorOverride ?? today;
+  const isCurrentWeek = anchor !== null && anchor === today;
 
-  const refresh = useCallback(() => {
-    void fetchData().then((result) => {
-      if (!result) {
-        setStatus("error");
-        return;
-      }
-      setToday(result.date);
-      setTasks(result.tasks);
-      setStatus("ready");
-    });
-  }, [fetchData, setTasks]);
-
-  // Recarrega ao montar, ao reexibir a tela e ao voltar para o app (o dia pode ter mudado).
-  useEffect(() => {
-    refresh();
-    function onVisible() {
-      if (document.visibilityState === "visible") refresh();
-    }
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refresh]);
-
-  function retry() {
-    setStatus("loading");
-    refresh();
-  }
-
+  // Tudo vem do store: a janela é anchor .. anchor + 6; as atrasadas só valem na semana atual.
   const { overdue, days, done, total } = useMemo(() => {
-    if (!today) return { overdue: [], days: [], done: 0, total: 0 };
-    const late = tasks.filter((task) => task.data < today);
-    const upcoming = tasks.filter((task) => task.data >= today);
+    if (!anchor || !today) {
+      return { overdue: [] as Task[], days: [] as [string, Task[]][], done: 0, total: 0 };
+    }
+    const end = addDaysISO(anchor, WEEK_DAYS - 1);
+    const late: Task[] = [];
+    const inWindow: Task[] = [];
+    // O store está ordenado por data: dá para parar ao passar do fim da janela.
+    for (const task of tasks) {
+      if (task.data > end) break;
+      if (task.data >= anchor) inWindow.push(task);
+      else if (anchor === today && !task.feito) late.push(task);
+    }
+    late.sort(compareForHome);
+    inWindow.sort(compareForHome);
+
     const groups = new Map<string, Task[]>();
-    for (let offset = 0; offset < WEEK_DAYS; offset += 1) {
-      groups.set(addDaysISO(today, offset), []);
+    let doneCount = 0;
+    for (const task of inWindow) {
+      if (task.feito) doneCount += 1;
+      const list = groups.get(task.data);
+      if (list) list.push(task);
+      else groups.set(task.data, [task]);
     }
-    for (const task of upcoming) {
-      groups.set(task.data, [...(groups.get(task.data) ?? []), task]);
-    }
-    const sorted = [...groups.entries()].sort(([a], [b]) =>
-      a.localeCompare(b),
-    );
-    const nonEmptyDays = sorted.filter(([, items]) => items.length > 0);
     return {
       overdue: late,
-      days: nonEmptyDays,
-      done: upcoming.filter((task) => task.feito).length,
-      total: upcoming.length,
+      days: [...groups.entries()],
+      done: doneCount,
+      total: inWindow.length,
     };
-  }, [tasks, today]);
+  }, [tasks, anchor, today]);
 
   const allKeys = useMemo(() => {
     const keys: string[] = [];
@@ -115,21 +96,22 @@ export function HomeView() {
     return keys;
   }, [overdue.length, days]);
 
-  function isDayOpen(key: string, isTodayOrOverdue: boolean): boolean {
+  const toggleDay = useCallback(
+    (key: string) => {
+      setOpenOverrides((prev) => {
+        const current = key in prev ? prev[key] : key === "overdue" || key === today;
+        return { ...prev, [key]: !current };
+      });
+    },
+    [today],
+  );
+
+  function isDayOpen(key: string): boolean {
     if (key in openOverrides) return openOverrides[key];
-    return isTodayOrOverdue;
+    return key === "overdue" || key === today;
   }
 
-  function toggleDay(key: string, currentOpen: boolean) {
-    setOpenOverrides((prev) => ({ ...prev, [key]: !currentOpen }));
-  }
-
-  const allOpen =
-    allKeys.length > 0 &&
-    allKeys.every((key) => {
-      const isTodayOrOverdue = key === "overdue" || key === today;
-      return isDayOpen(key, isTodayOrOverdue);
-    });
+  const allOpen = allKeys.length > 0 && allKeys.every((key) => isDayOpen(key));
 
   function toggleAll() {
     const nextState = !allOpen;
@@ -140,11 +122,18 @@ export function HomeView() {
     setOpenOverrides(nextOverrides);
   }
 
-  if (status === "loading") {
+  function shiftWeek(direction: -1 | 1) {
+    if (!anchor) return;
+    const next = addDaysISO(anchor, direction * WEEK_DAYS);
+    setAnchorOverride(next === today ? null : next);
+  }
+
+  // Esqueleto só na primeiríssima abertura (sem cópia local).
+  if (status === "loading" || !today || !anchor) {
     return <TaskListSkeleton />;
   }
 
-  if (status === "error" || !today) {
+  if (status === "error") {
     return (
       <div className="rounded-lg bg-surface-container-low p-6 text-center">
         <p className="type-body-medium mb-4 text-on-surface-variant">
@@ -152,7 +141,7 @@ export function HomeView() {
         </p>
         <button
           type="button"
-          onClick={retry}
+          onClick={() => void refetch()}
           className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-6 text-on-primary"
         >
           Tentar novamente
@@ -162,22 +151,20 @@ export function HomeView() {
   }
 
   const tomorrow = addDaysISO(today, 1);
-  const weekEnd = addDaysISO(today, WEEK_DAYS - 1);
+  const weekEnd = addDaysISO(anchor, WEEK_DAYS - 1);
   const percent = total === 0 ? 0 : Math.round((done / total) * 100);
 
   return (
     <div className="space-y-3">
-      {toast}
-
       {/* Cabeçalho da Home (item 7) */}
       <section aria-label="Progresso da semana" className="pb-2">
         <div className="flex items-baseline justify-between gap-2">
           <div>
             <h1 className="type-headline-medium text-on-surface">
-              Esta semana
+              {isCurrentWeek ? "Esta semana" : "Semana"}
             </h1>
             <p className="type-body-medium mt-0.5 text-on-surface-variant tabular-nums">
-              {formatShortBR(today)} a {formatShortBR(weekEnd)}
+              {formatShortBR(anchor)} a {formatShortBR(weekEnd)}
             </p>
           </div>
           <span className="type-label-large shrink-0 text-on-surface-variant tabular-nums">
@@ -199,17 +186,53 @@ export function HomeView() {
           />
         </div>
 
-        {allKeys.length > 0 && (
-          <div className="mt-2 flex justify-end">
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <div className="-ml-1 flex items-center">
             <button
               type="button"
-              onClick={toggleAll}
-              className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
+              aria-label="Semana anterior"
+              onClick={() => shiftWeek(-1)}
+              className="flex size-12 items-center justify-center rounded-full text-on-surface-variant"
             >
-              {allOpen ? "Recolher tudo" : "Expandir tudo"}
+              <span className="state-layer flex size-10 items-center justify-center rounded-full">
+                <ChevronLeftIcon size={24} />
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="Próxima semana"
+              onClick={() => shiftWeek(1)}
+              className="flex size-12 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <span className="state-layer flex size-10 items-center justify-center rounded-full">
+                <ChevronRightIcon size={24} />
+              </span>
             </button>
           </div>
-        )}
+
+          <div className="flex items-center gap-1">
+            {!isCurrentWeek && (
+              <button
+                type="button"
+                onClick={() => setAnchorOverride(null)}
+                className="flex min-h-12 shrink-0 items-center justify-center py-1"
+              >
+                <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
+                  Hoje
+                </span>
+              </button>
+            )}
+            {allKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAll}
+                className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
+              >
+                {allOpen ? "Recolher tudo" : "Expandir tudo"}
+              </button>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Estado vazio da semana (item 7) */}
@@ -230,14 +253,15 @@ export function HomeView() {
         </section>
       )}
 
-      {/* Atrasadas no topo em error-container (item 7 e 8) */}
+      {/* Atrasadas no topo em error-container (só na semana atual) */}
       {overdue.length > 0 && (
         <DayCard
           title="Atrasadas"
           tone="error"
           items={overdue}
-          expanded={isDayOpen("overdue", true)}
-          onToggle={() => toggleDay("overdue", isDayOpen("overdue", true))}
+          expanded={isDayOpen("overdue")}
+          toggleKey="overdue"
+          onToggle={toggleDay}
           onTaskToggle={toggle}
           onTaskDelete={remove}
           overdueDate={formatShortWeekdayDay}
@@ -258,8 +282,6 @@ export function HomeView() {
           const shortDateLabel =
             isToday || isTomorrow ? formatShortWeekdayDay(date) : null;
 
-          const isOpen = isDayOpen(date, isToday);
-
           return (
             <DayCard
               key={date}
@@ -267,8 +289,9 @@ export function HomeView() {
               dateLabel={shortDateLabel}
               tone={isToday ? "primary" : "default"}
               items={items}
-              expanded={isOpen}
-              onToggle={() => toggleDay(date, isOpen)}
+              expanded={isDayOpen(date)}
+              toggleKey={date}
+              onToggle={toggleDay}
               onTaskToggle={toggle}
               onTaskDelete={remove}
             />
