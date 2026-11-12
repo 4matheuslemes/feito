@@ -43,6 +43,7 @@ export function FloatingNav() {
   const [collapsed, setCollapsed] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
+  const isSetPassword = pathname === "/definir-senha";
   const isCreate = pathname === "/criar";
   const isAgenda = pathname === "/agenda";
   const isHome = pathname === "/";
@@ -58,7 +59,7 @@ export function FloatingNav() {
 
   // Lógica de rolagem: recolhe ao acumular > 24px (ou > 48px após expandir manualmente) para baixo fora do topo
   useEffect(() => {
-    if (isCreate) return;
+    if (isCreate || isSetPassword) return;
 
     scrollState.current.lastY = window.scrollY;
     scrollState.current.downAccum = 0;
@@ -89,7 +90,7 @@ export function FloatingNav() {
 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [isCreate]);
+  }, [isCreate, isSetPassword]);
 
   // Oculta a barra e o botão Criar enquanto um campo de texto estiver em foco
   useEffect(() => {
@@ -125,7 +126,7 @@ export function FloatingNav() {
     setCollapsed(false);
   }
 
-  if (keyboardOpen) {
+  if (isSetPassword || keyboardOpen) {
     return null;
   }
 

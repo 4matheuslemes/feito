@@ -14,7 +14,7 @@ export default function LoginPage() {
             Entrar no Feito
           </h1>
           <p className="type-body-medium mt-2 text-on-surface-variant">
-            Enviamos um link para o seu e-mail.
+            Entre com seu e-mail e senha.
           </p>
         </header>
 
