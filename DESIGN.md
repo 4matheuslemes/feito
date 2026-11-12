@@ -131,3 +131,10 @@ Degradês, brilho/glow, vidro fosco (blur/backdrop-filter), sombras em cartões,
 ## 11. Layout, PWA e desempenho
 
 Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 600px no desktop, espaçamentos em múltiplos de 4px, áreas seguras (`env(safe-area-inset-*)`). `viewport.themeColor`: claro `#F7FAF5`, escuro `#0B0F0D`. `manifest`: nome e nome curto "Feito", `background_color` `#F7FAF5`, ícones já instalados (192, 512 e maskable). Nenhuma tela faz busca própria ao montar quando houver store de dados; atualizações otimistas permanecem como estão.
+
+
+## 12. Planos e valores
+
+- **Valor no item (`components/task-item.tsx`):** exibido à direita do título em `label-large` com `tabular-nums`: entradas como `+ R$ 500,00` em `primary`, saídas como `− R$ 350,00` em `on-surface-variant`. Quando não há valor, nada é renderizado.
+- **Resumo de semana (`components/week-summary.tsx`):** cartão em `surface-container-low` (canto de 16px, padding `16px × 12px`) exibindo Entradas (`primary`), Saídas (`on-surface-variant`) e Saldo do período (`error` quando negativo, `primary` quando positivo). No detalhe de um plano, mostra também o "Saldo projetado ao fim do período" acumulado até o domingo da semana; na Home e na Agenda, lista o saldo projetado acumulado de cada plano com itens com valor na janela. Oculto quando nenhum item do período possui valor.
+- **Telas de planos (`/planos` e `/planos/[id]`):** cartões em `surface-container-low` (canto de 16px) com nome em `title-medium`, contagem `"12 de 46"` em `label-large`, barra linear de 4px (`surface-container-highest` / `primary`), contagem regressiva (`"Faltam N dias"`, `"Termina hoje"` ou `"Encerrado"`) e saldo projetado final. O detalhe agrupa os itens por semana (segunda a domingo, `WEEK_START_DAY = 1`) com a semana atual aberta por padrão e o `DayCard` para cada dia.

@@ -10,12 +10,22 @@ import {
 } from "@/components/icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
+import { WeekSummary } from "@/components/week-summary";
 import {
   addDaysISO,
+  formatDateRange,
   formatLongBR,
   formatShortBR,
   parseISODate,
 } from "@/lib/dates";
+import {
+  buildLedger,
+  countdownLabel,
+  isPlanEnded,
+  planProgress,
+  projectionsForRange,
+  sortPlansForDisplay,
+} from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
 const WEEK_DAYS = 7;
@@ -46,18 +56,26 @@ function compareForHome(a: Task, b: Task): number {
 }
 
 export function HomeView() {
-  const { tasks, status, today, toggle, remove, refetch } = useTasks();
+  const { tasks, plans, status, today, toggle, remove, refetch } = useTasks();
   // Âncora da janela: null acompanha "hoje".
   const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
-  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
+  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
 
   const anchor = anchorOverride ?? today;
   const isCurrentWeek = anchor !== null && anchor === today;
 
   // Tudo vem do store: a janela é anchor .. anchor + 6; as atrasadas só valem na semana atual.
-  const { overdue, days, done, total } = useMemo(() => {
+  const { overdue, windowTasks, days, done, total } = useMemo(() => {
     if (!anchor || !today) {
-      return { overdue: [] as Task[], days: [] as [string, Task[]][], done: 0, total: 0 };
+      return {
+        overdue: [] as Task[],
+        windowTasks: [] as Task[],
+        days: [] as [string, Task[]][],
+        done: 0,
+        total: 0,
+      };
     }
     const end = addDaysISO(anchor, WEEK_DAYS - 1);
     const late: Task[] = [];
@@ -81,11 +99,46 @@ export function HomeView() {
     }
     return {
       overdue: late,
+      windowTasks: inWindow,
       days: [...groups.entries()],
       done: doneCount,
       total: inWindow.length,
     };
   }, [tasks, anchor, today]);
+
+  // Planos ativos (data_fim vazia ou futura, e com itens pendentes), no máximo 3, e projeções da janela.
+  const { activePlans, windowProjections } = useMemo(() => {
+    if (!today || !anchor || plans.length === 0) {
+      return { activePlans: [], windowProjections: [] };
+    }
+    const sorted = sortPlansForDisplay(plans, today);
+    const byPlan = new Map<string, Task[]>();
+    for (const plan of sorted) byPlan.set(plan.id, []);
+    for (const task of tasks) {
+      if (task.plano_id) byPlan.get(task.plano_id)?.push(task);
+    }
+
+    const active = sorted
+      .filter((plan) => !isPlanEnded(plan, today))
+      .map((plan) => {
+        const own = byPlan.get(plan.id) ?? [];
+        const progress = planProgress(own);
+        return {
+          plan,
+          done: progress.done,
+          total: progress.total,
+          countdown: countdownLabel(plan.data_fim, today),
+        };
+      })
+      .filter((entry) => entry.total > entry.done)
+      .slice(0, 3);
+
+    const end = addDaysISO(anchor, WEEK_DAYS - 1);
+    const ledger = buildLedger(sorted, tasks);
+    const projections = projectionsForRange(sorted, ledger, windowTasks, end);
+
+    return { activePlans: active, windowProjections: projections };
+  }, [plans, tasks, windowTasks, today, anchor]);
 
   const allKeys = useMemo(() => {
     const keys: string[] = [];
@@ -99,7 +152,8 @@ export function HomeView() {
   const toggleDay = useCallback(
     (key: string) => {
       setOpenOverrides((prev) => {
-        const current = key in prev ? prev[key] : key === "overdue" || key === today;
+        const current =
+          key in prev ? prev[key] : key === "overdue" || key === today;
         return { ...prev, [key]: !current };
       });
     },
@@ -137,7 +191,8 @@ export function HomeView() {
     return (
       <div className="rounded-lg bg-surface-container-low p-6 text-center">
         <p className="type-body-medium mb-4 text-on-surface-variant">
-          Não foi possível carregar os itens. Verifique a conexão e tente de novo.
+          Não foi possível carregar os itens. Verifique a conexão e tente de
+          novo.
         </p>
         <button
           type="button"
@@ -157,7 +212,7 @@ export function HomeView() {
   return (
     <div className="space-y-3">
       {/* Cabeçalho da Home (item 7) */}
-      <section aria-label="Progresso da semana" className="pb-2">
+      <section aria-label="Progresso da semana" className="pb-1">
         <div className="flex items-baseline justify-between gap-2">
           <div>
             <h1 className="type-headline-medium text-on-surface">
@@ -234,6 +289,68 @@ export function HomeView() {
           </div>
         </div>
       </section>
+
+      {/* Resumo financeiro da janela exibida */}
+      <WeekSummary
+        tasks={windowTasks}
+        label={formatDateRange(anchor, weekEnd)}
+        planProjections={windowProjections}
+      />
+
+      {/* Planos ativos (no máximo 3) + link para todos os planos */}
+      {(activePlans.length > 0 || plans.length > 0) && (
+        <section aria-label="Planos ativos" className="space-y-2">
+          {activePlans.map(({ plan, done: planDone, total: planTotal, countdown }) => {
+            const planPercent =
+              planTotal === 0 ? 0 : Math.round((planDone / planTotal) * 100);
+            return (
+              <Link
+                key={plan.id}
+                href={`/planos/${plan.id}`}
+                className="state-layer block rounded-lg bg-surface-container-low p-4 text-on-surface"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="type-title-medium min-w-0 break-words text-on-surface">
+                    {plan.nome}
+                  </span>
+                  <span className="type-label-large shrink-0 text-on-surface-variant tabular-nums">
+                    {planDone} de {planTotal}
+                  </span>
+                </div>
+
+                {countdown && (
+                  <p className="type-body-small mt-0.5 text-on-surface-variant tabular-nums">
+                    {countdown}
+                  </p>
+                )}
+
+                <div
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={planTotal}
+                  aria-valuenow={planDone}
+                  aria-label={`Progresso de ${plan.nome}`}
+                  className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-250"
+                    style={{ width: `${planPercent}%` }}
+                  />
+                </div>
+              </Link>
+            );
+          })}
+
+          <div className="flex justify-end">
+            <Link
+              href="/planos"
+              className="state-layer type-label-large -mr-2 inline-flex min-h-10 items-center rounded-full px-3 text-primary"
+            >
+              Ver todos os planos
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* Estado vazio da semana (item 7) */}
       {total === 0 && overdue.length === 0 && (

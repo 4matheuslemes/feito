@@ -6,7 +6,24 @@ import { DayCard } from "@/components/day-card";
 import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import { addDaysISO, formatLongBR, parseISODate } from "@/lib/dates";
+import { WeekSummary } from "@/components/week-summary";
+import {
+  addDaysISO,
+  endOfWeekISO,
+  formatDateRange,
+  formatLongBR,
+  parseISODate,
+  startOfWeekISO,
+} from "@/lib/dates";
+import { formatMoney } from "@/lib/money";
+import {
+  buildLedger,
+  projectionsForRange,
+  sortPlansForDisplay,
+  summarizeTasks,
+  type MoneySummary,
+  type PlanProjection,
+} from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
 type FilterKind = "todos" | "pendentes" | "concluidos";
@@ -54,9 +71,33 @@ function formatMonthHeading(monthKey: string): string {
   return `${MONTH_NAMES[monthIndex] ?? month} de ${year}`;
 }
 
+type DayEntry = {
+  date: string;
+  items: Task[];
+  doneCount: number;
+  totalCount: number;
+  hasUnfinishedOverdue: boolean;
+};
+
+type WeekEntry = {
+  weekStart: string;
+  weekEnd: string;
+  tasks: Task[];
+  days: DayEntry[];
+  projections: PlanProjection[];
+};
+
+type MonthEntry = {
+  monthKey: string;
+  doneCount: number;
+  totalCount: number;
+  money: MoneySummary;
+  weeks: WeekEntry[];
+};
+
 export function AgendaView() {
   // Tudo vem do store único (ordenado por data e título); a Agenda só filtra e agrupa.
-  const { tasks, status, today, toggle, remove, refetch } = useTasks();
+  const { tasks, plans, status, today, toggle, remove, refetch } = useTasks();
   const [filter, setFilter] = useState<FilterKind>("todos");
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
     {},
@@ -78,8 +119,12 @@ export function AgendaView() {
     return { totalCount: total, pendingCount: pending };
   }, [tasks]);
 
-  // Agrupamento por mês e por dia, respeitando o filtro ativo
+  // Agrupamento por mês -> semana (segunda a domingo) -> dia, respeitando o filtro ativo
   const { months, anchorDate } = useMemo(() => {
+    const sortedPlans = today ? sortPlansForDisplay(plans, today) : plans;
+    const ledger = buildLedger(sortedPlans, tasks);
+
+    const allTasksByMonth = new Map<string, Task[]>();
     const totalByMonth = new Map<string, { done: number; total: number }>();
     const totalByDay = new Map<
       string,
@@ -88,6 +133,10 @@ export function AgendaView() {
 
     for (const task of tasks) {
       const monthKey = task.data.slice(0, 7);
+      const mList = allTasksByMonth.get(monthKey);
+      if (mList) mList.push(task);
+      else allTasksByMonth.set(monthKey, [task]);
+
       const mStat = totalByMonth.get(monthKey) ?? { done: 0, total: 0 };
       mStat.total += 1;
       if (task.feito) mStat.done += 1;
@@ -127,30 +176,62 @@ export function AgendaView() {
     }
 
     const visibleDates: string[] = [];
-    const resultMonths = [...monthGroups.entries()].map(([monthKey, dayMap]) => {
-      const mStat = totalByMonth.get(monthKey) ?? { done: 0, total: 0 };
-      const days = [...dayMap.entries()].map(([date, items]) => {
-        visibleDates.push(date);
-        const dStat = totalByDay.get(date) ?? {
-          done: 0,
-          total: items.length,
-          hasUnfinishedOverdue: false,
-        };
+    const resultMonths: MonthEntry[] = [...monthGroups.entries()].map(
+      ([monthKey, dayMap]) => {
+        const mStat = totalByMonth.get(monthKey) ?? { done: 0, total: 0 };
+        const monthMoney = summarizeTasks(allTasksByMonth.get(monthKey) ?? []);
+
+        const weeksMap = new Map<string, WeekEntry>();
+        for (const [date, items] of dayMap.entries()) {
+          visibleDates.push(date);
+          const dStat = totalByDay.get(date) ?? {
+            done: 0,
+            total: items.length,
+            hasUnfinishedOverdue: false,
+          };
+          const dayEntry: DayEntry = {
+            date,
+            items,
+            doneCount: dStat.done,
+            totalCount: dStat.total,
+            hasUnfinishedOverdue: dStat.hasUnfinishedOverdue,
+          };
+
+          const weekStart = startOfWeekISO(date);
+          let week = weeksMap.get(weekStart);
+          if (!week) {
+            week = {
+              weekStart,
+              weekEnd: endOfWeekISO(date),
+              tasks: [],
+              days: [],
+              projections: [],
+            };
+            weeksMap.set(weekStart, week);
+          }
+          week.tasks.push(...items);
+          week.days.push(dayEntry);
+        }
+
+        const weeks = [...weeksMap.values()].map((week) => ({
+          ...week,
+          projections: projectionsForRange(
+            sortedPlans,
+            ledger,
+            week.tasks,
+            week.weekEnd,
+          ),
+        }));
+
         return {
-          date,
-          items,
-          doneCount: dStat.done,
-          totalCount: dStat.total,
-          hasUnfinishedOverdue: dStat.hasUnfinishedOverdue,
+          monthKey,
+          doneCount: mStat.done,
+          totalCount: mStat.total,
+          money: monthMoney,
+          weeks,
         };
-      });
-      return {
-        monthKey,
-        doneCount: mStat.done,
-        totalCount: mStat.total,
-        days,
-      };
-    });
+      },
+    );
 
     let targetDate: string | null = null;
     if (today && visibleDates.length > 0) {
@@ -161,7 +242,7 @@ export function AgendaView() {
     }
 
     return { months: resultMonths, anchorDate: targetDate };
-  }, [tasks, filter, today]);
+  }, [tasks, plans, filter, today]);
 
   const scrollToDate = useCallback(
     (targetDate: string | null) => {
@@ -203,7 +284,8 @@ export function AgendaView() {
     return (
       <div className="rounded-lg bg-surface-container-low p-6 text-center">
         <p className="type-body-medium mb-4 text-on-surface-variant">
-          Não foi possível carregar a agenda. Verifique a conexão e tente de novo.
+          Não foi possível carregar a agenda. Verifique a conexão e tente de
+          novo.
         </p>
         <button
           type="button"
@@ -312,86 +394,133 @@ export function AgendaView() {
 
       {/* Seções por mês */}
       <div className="space-y-4">
-        {months.map(({ monthKey, doneCount, totalCount: monthTotal, days }) => {
-          const isExpanded =
-            monthOverrides[monthKey] ?? monthKey >= currentMonthKey;
-          const monthTitle = formatMonthHeading(monthKey);
+        {months.map(
+          ({
+            monthKey,
+            doneCount,
+            totalCount: monthTotal,
+            money,
+            weeks,
+          }) => {
+            const isExpanded =
+              monthOverrides[monthKey] ?? monthKey >= currentMonthKey;
+            const monthTitle = formatMonthHeading(monthKey);
 
-          return (
-            <section key={monthKey} aria-label={monthTitle} className="space-y-2">
-              <button
-                type="button"
-                aria-expanded={isExpanded}
-                onClick={() => toggleMonth(monthKey, isExpanded)}
-                className="state-layer flex min-h-12 w-full items-center justify-between rounded-lg px-2 text-left text-on-surface"
+            return (
+              <section
+                key={monthKey}
+                aria-label={monthTitle}
+                className="space-y-2"
               >
-                <span className="flex items-center gap-1.5">
-                  <span className="type-title-medium">{monthTitle}</span>
-                  <ExpandMoreIcon
-                    size={20}
-                    className={`text-on-surface-variant transition-transform duration-200 ${
-                      isExpanded ? "rotate-180" : ""
-                    }`}
-                  />
-                </span>
-                <span className="type-body-small text-on-surface-variant tabular-nums">
-                  {doneCount} de {monthTotal}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleMonth(monthKey, isExpanded)}
+                  className="state-layer flex min-h-12 w-full flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-on-surface"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="type-title-medium">{monthTitle}</span>
+                    <ExpandMoreIcon
+                      size={20}
+                      className={`text-on-surface-variant transition-transform duration-200 ${
+                        isExpanded ? "rotate-180" : ""
+                      }`}
+                    />
+                  </span>
 
-              {isExpanded && (
-                <div className="space-y-3">
-                  {days.map(
-                    ({
-                      date,
-                      items,
-                      hasUnfinishedOverdue,
-                    }) => {
-                      const isToday = date === today;
-                      const isTomorrow = date === tomorrow;
+                  <span className="type-body-small flex flex-wrap items-center gap-x-3 gap-y-0.5 text-on-surface-variant tabular-nums">
+                    {money.comValor > 0 && (
+                      <>
+                        {money.entradas > 0 && (
+                          <span className="text-primary">
+                            {formatMoney(money.entradas, { signed: true })}
+                          </span>
+                        )}
+                        {money.saidas > 0 && (
+                          <span className="text-on-surface-variant">
+                            {formatMoney(-money.saidas)}
+                          </span>
+                        )}
+                      </>
+                    )}
+                    <span>
+                      {doneCount} de {monthTotal}
+                    </span>
+                  </span>
+                </button>
 
-                      const dayHeading = isToday
-                        ? "Hoje"
-                        : isTomorrow
-                          ? "Amanhã"
-                          : formatLongBR(date);
-
-                      const shortDateLabel =
-                        isToday || isTomorrow || hasUnfinishedOverdue
-                          ? formatShortWeekdayDay(date)
-                          : null;
-
-                      const headingDateClass = hasUnfinishedOverdue
-                        ? "text-error"
-                        : undefined;
-
-                      const isDayExpanded = dayOverrides[date] ?? true;
-
-                      return (
-                        <DayCard
-                          key={date}
-                          id={`agenda-day-${date}`}
-                          title={dayHeading}
-                          dateLabel={shortDateLabel}
-                          tone={isToday ? "primary" : "default"}
-                          headingDateClass={headingDateClass}
-                          items={items}
-                          expanded={isDayExpanded}
-                          toggleKey={date}
-                          onToggle={toggleDay}
-                          onTaskToggle={toggle}
-                          onTaskDelete={remove}
-                          className="scroll-mt-20"
-                          deferRender
-                        />
+                {isExpanded && (
+                  <div className="space-y-4">
+                    {weeks.map((week) => {
+                      const weekHeading = formatDateRange(
+                        week.weekStart,
+                        week.weekEnd,
                       );
-                    },
-                  )}
-                </div>
-              )}
-            </section>
-          );
-        })}
+                      return (
+                        <div key={week.weekStart} className="space-y-2.5">
+                          <p className="type-title-small px-1 text-on-surface-variant">
+                            {weekHeading}
+                          </p>
+
+                          <WeekSummary
+                            tasks={week.tasks}
+                            planProjections={week.projections}
+                          />
+
+                          <div className="space-y-3">
+                            {week.days.map(
+                              ({ date, items, hasUnfinishedOverdue }) => {
+                                const isToday = date === today;
+                                const isTomorrow = date === tomorrow;
+
+                                const dayHeading = isToday
+                                  ? "Hoje"
+                                  : isTomorrow
+                                    ? "Amanhã"
+                                    : formatLongBR(date);
+
+                                const shortDateLabel =
+                                  isToday || isTomorrow || hasUnfinishedOverdue
+                                    ? formatShortWeekdayDay(date)
+                                    : null;
+
+                                const headingDateClass = hasUnfinishedOverdue
+                                  ? "text-error"
+                                  : undefined;
+
+                                const isDayExpanded =
+                                  dayOverrides[date] ?? true;
+
+                                return (
+                                  <DayCard
+                                    key={date}
+                                    id={`agenda-day-${date}`}
+                                    title={dayHeading}
+                                    dateLabel={shortDateLabel}
+                                    tone={isToday ? "primary" : "default"}
+                                    headingDateClass={headingDateClass}
+                                    items={items}
+                                    expanded={isDayExpanded}
+                                    toggleKey={date}
+                                    onToggle={toggleDay}
+                                    onTaskToggle={toggle}
+                                    onTaskDelete={remove}
+                                    className="scroll-mt-20"
+                                    deferRender
+                                  />
+                                );
+                              },
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          },
+        )}
       </div>
     </div>
   );

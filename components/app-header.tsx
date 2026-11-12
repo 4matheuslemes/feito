@@ -10,6 +10,7 @@ import {
   CheckIcon,
   LogoutIcon,
   SettingsIcon,
+  TaskAltIcon,
 } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 
@@ -131,6 +132,15 @@ export function AppHeader() {
               </div>
 
               <div className="mx-4 my-2 border-t border-outline-variant" />
+
+              <Link
+                href="/planos"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <TaskAltIcon size={24} className="text-on-surface-variant" />
+                <span className="type-body-large">Planos</span>
+              </Link>
 
               <Link
                 href="/definir-senha"

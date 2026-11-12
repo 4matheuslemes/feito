@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -39,14 +39,24 @@ function isTextFieldElement(element: Element | null): boolean {
 }
 
 export function FloatingNav() {
+  return (
+    <Suspense fallback={null}>
+      <FloatingNavContent />
+    </Suspense>
+  );
+}
+
+function FloatingNavContent() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const isSetPassword = pathname === "/definir-senha";
   const isCreate = pathname === "/criar";
+  const isPlans = pathname === "/planos" || pathname.startsWith("/planos/");
   const isAgenda = pathname === "/agenda";
   const isHome = pathname === "/";
+  const neverCollapse = isCreate || isPlans;
 
   const scrollState = useRef({
     lastY: 0,
@@ -54,12 +64,12 @@ export function FloatingNav() {
     threshold: 24,
   });
 
-  // Na rota /criar a barra nunca recolhe
-  const effectiveCollapsed = isCreate ? false : collapsed;
+  // Nas rotas /criar e /planos a barra nunca recolhe
+  const effectiveCollapsed = neverCollapse ? false : collapsed;
 
   // Lógica de rolagem: recolhe ao acumular > 24px (ou > 48px após expandir manualmente) para baixo fora do topo
   useEffect(() => {
-    if (isCreate || isSetPassword) return;
+    if (neverCollapse || isSetPassword) return;
 
     scrollState.current.lastY = window.scrollY;
     scrollState.current.downAccum = 0;
@@ -90,7 +100,7 @@ export function FloatingNav() {
 
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [isCreate, isSetPassword]);
+  }, [neverCollapse, isSetPassword]);
 
   // Oculta a barra e o botão Criar enquanto um campo de texto estiver em foco
   useEffect(() => {
@@ -131,7 +141,7 @@ export function FloatingNav() {
   }
 
   const ActiveCollapsedIcon = isAgenda ? CalendarFilledIcon : HomeFilledIcon;
-  const barWidth = effectiveCollapsed ? 64 : isCreate ? 116 : 188;
+  const barWidth = effectiveCollapsed ? 64 : neverCollapse ? 116 : 188;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-30">
