@@ -12,20 +12,40 @@ import {
 } from "react";
 import { useToast } from "@/components/toast";
 import { todayISO } from "@/lib/dates";
+import { mapPlanRow, mapTaskRow } from "@/lib/plans";
 import { createClient } from "@/lib/supabase/client";
-import type { Task } from "@/lib/types";
+import type { Plan, Task } from "@/lib/types";
 
 export type StoreStatus = "loading" | "ready" | "error";
 
+/** Campos de uma tarefa que podem ser editados pelo usuário. */
+export type TaskEdit = Partial<
+  Pick<Task, "titulo" | "data" | "valor" | "tipo" | "plano_id">
+>;
+/** Campos editáveis de um plano. */
+export type PlanInput = Omit<Plan, "id">;
+export type PlanEdit = Partial<PlanInput>;
+
 const PAGE_SIZE = 1000;
-const COLUMNS = "id, titulo, data, feito, serie_id, grupo, criado_em";
-const SNAPSHOT_PREFIX = "feito:tarefas:v1:";
+const TASK_COLUMNS =
+  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, valor, tipo";
+const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
+
+/** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
+const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_PREFIX = "feito:dados:";
+/** Chaves de versões anteriores (só tarefas): sempre removidas. */
+const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
 const LAST_USER_KEY = "feito:ultimo-usuario";
 const REVALIDATE_MIN_MS = 30_000;
 const SNAPSHOT_DEBOUNCE_MS = 400;
 
 const TOGGLE_ERROR = "Não foi possível atualizar a tarefa. A alteração foi desfeita.";
 const DELETE_ERROR = "Não foi possível excluir. A tarefa foi restaurada.";
+const EDIT_ERROR = "Não foi possível salvar o item. A alteração foi desfeita.";
+const PLAN_ADD_ERROR = "Não foi possível criar o plano. Tente de novo.";
+const PLAN_EDIT_ERROR = "Não foi possível salvar o plano. A alteração foi desfeita.";
+const PLAN_DELETE_ERROR = "Não foi possível excluir o plano. Ele foi restaurado.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -39,6 +59,16 @@ function compareTasks(a: Task, b: Task): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Planos: data final mais próxima primeiro (sem data final por último), depois nome. */
+function comparePlans(a: Plan, b: Plan): number {
+  const endA = a.data_fim ?? "9999-12-31";
+  const endB = b.data_fim ?? "9999-12-31";
+  if (endA !== endB) return endA < endB ? -1 : 1;
+  const byName = collator.compare(a.nome, b.nome);
+  if (byName !== 0) return byName;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 function sameTask(a: Task, b: Task): boolean {
   return (
     a.id === b.id &&
@@ -47,11 +77,24 @@ function sameTask(a: Task, b: Task): boolean {
     a.feito === b.feito &&
     a.serie_id === b.serie_id &&
     a.grupo === b.grupo &&
-    a.criado_em === b.criado_em
+    a.criado_em === b.criado_em &&
+    a.plano_id === b.plano_id &&
+    a.valor === b.valor &&
+    a.tipo === b.tipo
   );
 }
 
-function sameList(a: Task[], b: Task[]): boolean {
+function samePlan(a: Plan, b: Plan): boolean {
+  return (
+    a.id === b.id &&
+    a.nome === b.nome &&
+    a.data_inicio === b.data_inicio &&
+    a.data_fim === b.data_fim &&
+    a.saldo_inicial === b.saldo_inicial
+  );
+}
+
+function sameList<T>(a: T[], b: T[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
     if (a[i] !== b[i]) return false;
@@ -59,10 +102,18 @@ function sameList(a: Task[], b: Task[]): boolean {
   return true;
 }
 
+/** Todos os campos de `expected` batem com os de `item`? */
+function matches<T extends object>(item: T, expected: Partial<T>): boolean {
+  return (Object.keys(expected) as (keyof T)[]).every(
+    (key) => item[key] === expected[key],
+  );
+}
+
 /* ------------------------------ Reducer ------------------------------ */
 
 type State = {
   tasks: Task[];
+  plans: Plan[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -70,31 +121,37 @@ type State = {
 
 type Action =
   | { type: "today"; today: string }
-  | { type: "hydrate"; tasks: Task[] }
+  | { type: "hydrate"; tasks: Task[]; plans: Plan[] }
   | { type: "reset" }
   | { type: "loading" }
   | { type: "failed" }
-  | { type: "merge"; fetched: Task[]; locked: ReadonlySet<string> }
-  | { type: "patch"; id: string; feito: boolean; onlyIf?: boolean }
+  | { type: "merge"; tasks: Task[]; plans: Plan[]; locked: ReadonlySet<string> }
+  | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
   | { type: "remove"; ids: ReadonlySet<string> }
-  | { type: "add"; tasks: Task[] };
+  | { type: "add"; tasks: Task[] }
+  | { type: "addPlan"; plan: Plan }
+  | { type: "updatePlan"; id: string; changes: Partial<Plan>; guard?: Partial<Plan> }
+  | { type: "removePlan"; id: string }
+  | { type: "restorePlan"; plan: Plan; taskIds: ReadonlySet<string> };
 
-const INITIAL_STATE: State = { tasks: [], status: "loading", today: null };
+const INITIAL_STATE: State = { tasks: [], plans: [], status: "loading", today: null };
 
 /**
  * Mescla o resultado da rede com o estado local. Ids "travados" (mutação em
  * andamento ou concluída depois do início da busca) mantêm a versão local.
  * Itens inalterados preservam a identidade do objeto (memo funciona).
  */
-function mergeFetched(
-  current: Task[],
-  fetched: Task[],
+function mergeById<T extends { id: string }>(
+  current: T[],
+  fetched: T[],
   locked: ReadonlySet<string>,
-): Task[] {
-  const currentById = new Map<string, Task>();
-  for (const task of current) currentById.set(task.id, task);
+  same: (a: T, b: T) => boolean,
+  compare: (a: T, b: T) => number,
+): T[] {
+  const currentById = new Map<string, T>();
+  for (const item of current) currentById.set(item.id, item);
 
-  const next: Task[] = [];
+  const next: T[] = [];
   const seen = new Set<string>();
   for (const incoming of fetched) {
     seen.add(incoming.id);
@@ -103,7 +160,7 @@ function mergeFetched(
       if (local) next.push(local);
       continue;
     }
-    next.push(local && sameTask(local, incoming) ? local : incoming);
+    next.push(local && same(local, incoming) ? local : incoming);
   }
   for (const id of locked) {
     if (seen.has(id)) continue;
@@ -111,7 +168,7 @@ function mergeFetched(
     if (local) next.push(local);
   }
 
-  next.sort(compareTasks);
+  next.sort(compare);
   return sameList(current, next) ? current : next;
 }
 
@@ -123,7 +180,7 @@ function reducer(state: State, action: Action): State {
       // Nunca sobrescreve dados mais novos que já estão no store.
       return state.status === "ready"
         ? state
-        : { ...state, tasks: action.tasks, status: "ready" };
+        : { ...state, tasks: action.tasks, plans: action.plans, status: "ready" };
     case "reset":
       return { ...INITIAL_STATE, today: state.today };
     case "loading":
@@ -132,20 +189,23 @@ function reducer(state: State, action: Action): State {
       // Falha em segundo plano (já há dados) é silenciosa.
       return state.status === "ready" ? state : { ...state, status: "error" };
     case "merge": {
-      const tasks = mergeFetched(state.tasks, action.fetched, action.locked);
-      return state.status === "ready" && tasks === state.tasks
+      const tasks = mergeById(state.tasks, action.tasks, action.locked, sameTask, compareTasks);
+      const plans = mergeById(state.plans, action.plans, action.locked, samePlan, comparePlans);
+      return state.status === "ready" && tasks === state.tasks && plans === state.plans
         ? state
-        : { ...state, tasks, status: "ready" };
+        : { ...state, tasks, plans, status: "ready" };
     }
-    case "patch": {
-      let changed = false;
-      const tasks = state.tasks.map((task) => {
-        if (task.id !== action.id || task.feito === action.feito) return task;
-        if (action.onlyIf !== undefined && task.feito !== action.onlyIf) return task;
-        changed = true;
-        return { ...task, feito: action.feito };
-      });
-      return changed ? { ...state, tasks } : state;
+    case "update": {
+      const target = state.tasks.find((task) => task.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (sameTask(updated, target)) return state;
+      const tasks = state.tasks.map((task) => (task === target ? updated : task));
+      if ("data" in action.changes || "titulo" in action.changes) {
+        tasks.sort(compareTasks);
+      }
+      return { ...state, tasks };
     }
     case "remove": {
       const tasks = state.tasks.filter((task) => !action.ids.has(task.id));
@@ -159,6 +219,44 @@ function reducer(state: State, action: Action): State {
         ...action.tasks,
       ].sort(compareTasks);
       return { ...state, tasks };
+    }
+    case "addPlan": {
+      const plans = [
+        ...state.plans.filter((plan) => plan.id !== action.plan.id),
+        action.plan,
+      ].sort(comparePlans);
+      return { ...state, plans };
+    }
+    case "updatePlan": {
+      const target = state.plans.find((plan) => plan.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (samePlan(updated, target)) return state;
+      const plans = state.plans
+        .map((plan) => (plan === target ? updated : plan))
+        .sort(comparePlans);
+      return { ...state, plans };
+    }
+    case "removePlan": {
+      // Os itens ficam, só perdem o vínculo (o banco faz o mesmo).
+      const plans = state.plans.filter((plan) => plan.id !== action.id);
+      const tasks = state.tasks.map((task) =>
+        task.plano_id === action.id ? { ...task, plano_id: null } : task,
+      );
+      return { ...state, plans, tasks };
+    }
+    case "restorePlan": {
+      const plans = [
+        ...state.plans.filter((plan) => plan.id !== action.plan.id),
+        action.plan,
+      ].sort(comparePlans);
+      const tasks = state.tasks.map((task) =>
+        action.taskIds.has(task.id) && task.plano_id === null
+          ? { ...task, plano_id: action.plan.id }
+          : task,
+      );
+      return { ...state, plans, tasks };
     }
   }
 }
@@ -189,14 +287,19 @@ function storageRemove(key: string): void {
   }
 }
 
-/** Remove todos os snapshots, exceto o do usuário informado (se houver). */
-function clearSnapshots(keepUserId?: string): void {
+/** Remove snapshots de versões antigas e, opcionalmente, todos menos o do usuário informado. */
+function clearSnapshots(options: { keepUserId?: string; onlyLegacy?: boolean } = {}): void {
   try {
-    const keep = keepUserId ? SNAPSHOT_PREFIX + keepUserId : null;
+    const keep = options.keepUserId ? SNAPSHOT_PREFIX + options.keepUserId : null;
     const keys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const key = window.localStorage.key(i);
-      if (key && key.startsWith(SNAPSHOT_PREFIX) && key !== keep) keys.push(key);
+      if (!key) continue;
+      if (LEGACY_SNAPSHOT_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        keys.push(key);
+      } else if (!options.onlyLegacy && key.startsWith(SNAPSHOT_PREFIX) && key !== keep) {
+        keys.push(key);
+      }
     }
     keys.forEach((key) => window.localStorage.removeItem(key));
   } catch {
@@ -211,24 +314,50 @@ function isTaskLike(value: unknown): value is Task {
     typeof row.id === "string" &&
     typeof row.titulo === "string" &&
     typeof row.data === "string" &&
-    typeof row.feito === "boolean"
+    typeof row.feito === "boolean" &&
+    (row.plano_id === null || typeof row.plano_id === "string") &&
+    (row.valor === null || typeof row.valor === "number") &&
+    (row.tipo === null || row.tipo === "entrada" || row.tipo === "saida")
   );
 }
 
-function readSnapshot(userId: string): Task[] | null {
+function isPlanLike(value: unknown): value is Plan {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.nome === "string" &&
+    (row.data_inicio === null || typeof row.data_inicio === "string") &&
+    (row.data_fim === null || typeof row.data_fim === "string") &&
+    typeof row.saldo_inicial === "number"
+  );
+}
+
+type Snapshot = { tasks: Task[]; plans: Plan[] };
+
+function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
   if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isTaskLike)) return null;
-    return parsed;
+    const parsed = JSON.parse(raw) as {
+      v?: unknown;
+      tasks?: unknown;
+      plans?: unknown;
+    } | null;
+    if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
+    if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
+    if (!Array.isArray(parsed.plans) || !parsed.plans.every(isPlanLike)) return null;
+    return { tasks: parsed.tasks, plans: parsed.plans };
   } catch {
     return null;
   }
 }
 
-function writeSnapshot(userId: string, tasks: Task[]): void {
-  storageSet(SNAPSHOT_PREFIX + userId, JSON.stringify(tasks));
+function writeSnapshot(userId: string, snapshot: Snapshot): void {
+  storageSet(
+    SNAPSHOT_PREFIX + userId,
+    JSON.stringify({ v: SNAPSHOT_VERSION, tasks: snapshot.tasks, plans: snapshot.plans }),
+  );
 }
 
 /* ------------------------------- Rede -------------------------------- */
@@ -240,22 +369,33 @@ async function fetchAllTasks(): Promise<Task[] | null> {
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("tarefas")
-      .select(COLUMNS)
+      .select(TASK_COLUMNS)
       .order("data", { ascending: true })
       .order("titulo", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
     if (error || !data) return null;
-    for (const row of data as Task[]) byId.set(row.id, row);
+    for (const row of data as Record<string, unknown>[]) {
+      const task = mapTaskRow(row);
+      byId.set(task.id, task);
+    }
     if (data.length < PAGE_SIZE) break;
   }
   return [...byId.values()];
+}
+
+/** Consulta única com todos os planos do usuário. */
+async function fetchAllPlans(): Promise<Plan[] | null> {
+  const { data, error } = await createClient().from("planos").select(PLAN_COLUMNS);
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapPlanRow);
 }
 
 /* ------------------------------ Contextos ----------------------------- */
 
 type StateValue = {
   tasks: Task[];
+  plans: Plan[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -266,6 +406,10 @@ type ActionsValue = {
   remove: (task: Task) => void;
   removeSeries: (task: Task) => void;
   addMany: (tasks: Task[]) => void;
+  updateTask: (id: string, changes: TaskEdit) => void;
+  addPlan: (input: PlanInput) => void;
+  updatePlan: (id: string, changes: PlanEdit) => void;
+  removePlan: (id: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -298,7 +442,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
   const chainsRef = useRef(new Map<string, Promise<void>>());
   const inFlightRef = useRef<Promise<boolean> | null>(null);
   const lastFetchRef = useRef(0);
-  const lastWrittenRef = useRef<Task[] | null>(null);
+  const lastWrittenRef = useRef<Snapshot | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -352,15 +496,17 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     const forUser = userIdRef.current;
 
     const run = (async () => {
-      let fetched: Task[] | null = null;
+      let tasks: Task[] | null = null;
+      let plans: Plan[] | null = null;
       try {
-        fetched = await fetchAllTasks();
+        [tasks, plans] = await Promise.all([fetchAllTasks(), fetchAllPlans()]);
       } catch {
-        fetched = null;
+        tasks = null;
+        plans = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
-      if (!fetched) {
+      if (!tasks || !plans) {
         dispatch({ type: "failed" });
         return false;
       }
@@ -371,7 +517,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         if (at >= startedAt) locked.add(id);
         else touchedRef.current.delete(id);
       }
-      dispatch({ type: "merge", fetched, locked });
+      dispatch({ type: "merge", tasks, plans, locked });
       return true;
     })().finally(() => {
       if (inFlightRef.current === run) inFlightRef.current = null;
@@ -391,13 +537,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     // A data de hoje só existe no navegador (evita erro de hidratação/prerender).
     dispatch({ type: "today", today: todayISO() });
+    clearSnapshots({ onlyLegacy: true });
     const lastUser = storageGet(LAST_USER_KEY);
     if (!lastUser) return;
     const snapshot = readSnapshot(lastUser);
     if (!snapshot) return;
     hydratedUserRef.current = lastUser;
     lastWrittenRef.current = snapshot;
-    dispatch({ type: "hydrate", tasks: snapshot });
+    dispatch({ type: "hydrate", tasks: snapshot.tasks, plans: snapshot.plans });
   }, []);
 
   /* ---- Usuário, saída e revalidação em segundo plano ---- */
@@ -423,12 +570,12 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       if (hydratedUserRef.current !== id) {
         // O conteúdo atual (se houver) é de outro usuário: troca por completo.
         resetStore();
-        clearSnapshots(id);
+        clearSnapshots({ keepUserId: id });
         const snapshot = readSnapshot(id);
         hydratedUserRef.current = id;
         if (snapshot) {
           lastWrittenRef.current = snapshot;
-          dispatch({ type: "hydrate", tasks: snapshot });
+          dispatch({ type: "hydrate", tasks: snapshot.tasks, plans: snapshot.plans });
         }
       }
       void revalidate();
@@ -467,10 +614,12 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     function persistNow() {
       const id = userIdRef.current;
-      const { tasks, status } = stateRef.current;
-      if (!id || status !== "ready" || lastWrittenRef.current === tasks) return;
-      lastWrittenRef.current = tasks;
-      writeSnapshot(id, tasks);
+      const { tasks, plans, status } = stateRef.current;
+      const last = lastWrittenRef.current;
+      if (!id || status !== "ready") return;
+      if (last && last.tasks === tasks && last.plans === plans) return;
+      lastWrittenRef.current = { tasks, plans };
+      writeSnapshot(id, { tasks, plans });
     }
 
     function onHide() {
@@ -496,9 +645,11 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     if (state.status !== "ready") return;
     const timer = setTimeout(() => {
       const id = userIdRef.current;
-      if (!id || lastWrittenRef.current === state.tasks) return;
-      lastWrittenRef.current = state.tasks;
-      writeSnapshot(id, state.tasks);
+      const last = lastWrittenRef.current;
+      if (!id) return;
+      if (last && last.tasks === state.tasks && last.plans === state.plans) return;
+      lastWrittenRef.current = { tasks: state.tasks, plans: state.plans };
+      writeSnapshot(id, { tasks: state.tasks, plans: state.plans });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [state]);
@@ -513,7 +664,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const next = !previous;
 
       beginMutation([task.id]);
-      dispatch({ type: "patch", id: task.id, feito: next });
+      dispatch({ type: "update", id: task.id, changes: { feito: next } });
 
       enqueue(task.id, async () => {
         let ok = false;
@@ -530,8 +681,48 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         endMutation([task.id]);
         if (!ok) {
           // Só reverte se a tela ainda mostra o valor que este toque aplicou.
-          dispatch({ type: "patch", id: task.id, feito: previous, onlyIf: next });
+          dispatch({
+            type: "update",
+            id: task.id,
+            changes: { feito: previous },
+            guard: { feito: next },
+          });
           showToast(TOGGLE_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const updateTask = useCallback(
+    (id: string, changes: TaskEdit) => {
+      const current = stateRef.current.tasks.find((item) => item.id === id);
+      if (!current) return;
+      const keys = Object.keys(changes) as (keyof TaskEdit)[];
+      if (keys.length === 0) return;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, current[key]]),
+      ) as TaskEdit;
+
+      beginMutation([id]);
+      dispatch({ type: "update", id, changes });
+
+      enqueue(id, async () => {
+        let ok = false;
+        try {
+          const { data, error } = await createClient()
+            .from("tarefas")
+            .update(changes)
+            .eq("id", id)
+            .select("id");
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "update", id, changes: previous, guard: changes });
+          showToast(EDIT_ERROR);
         }
       });
     },
@@ -600,14 +791,128 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [touch],
   );
 
+  const addPlan = useCallback(
+    (input: PlanInput) => {
+      const id = crypto.randomUUID();
+      const plan: Plan = { id, ...input };
+      beginMutation([id]);
+      dispatch({ type: "addPlan", plan });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let userId = userIdRef.current;
+          if (!userId) {
+            const { data } = await supabase.auth.getSession();
+            userId = data.session?.user?.id ?? null;
+          }
+          if (userId) {
+            const { error } = await supabase
+              .from("planos")
+              .insert({ id, user_id: userId, ...input });
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "removePlan", id });
+          showToast(PLAN_ADD_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const updatePlan = useCallback(
+    (id: string, changes: PlanEdit) => {
+      const current = stateRef.current.plans.find((item) => item.id === id);
+      if (!current) return;
+      const keys = Object.keys(changes) as (keyof PlanEdit)[];
+      if (keys.length === 0) return;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, current[key]]),
+      ) as PlanEdit;
+
+      beginMutation([id]);
+      dispatch({ type: "updatePlan", id, changes });
+
+      enqueue(id, async () => {
+        let ok = false;
+        try {
+          const { data, error } = await createClient()
+            .from("planos")
+            .update(changes)
+            .eq("id", id)
+            .select("id");
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "updatePlan", id, changes: previous, guard: changes });
+          showToast(PLAN_EDIT_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const removePlan = useCallback(
+    (id: string) => {
+      const plan = stateRef.current.plans.find((item) => item.id === id);
+      if (!plan) return;
+      const taskIds = stateRef.current.tasks
+        .filter((task) => task.plano_id === id)
+        .map((task) => task.id);
+
+      beginMutation([id, ...taskIds]);
+      dispatch({ type: "removePlan", id });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient().from("planos").delete().eq("id", id);
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation([id, ...taskIds]);
+        if (!ok) {
+          dispatch({ type: "restorePlan", plan, taskIds: new Set(taskIds) });
+          showToast(PLAN_DELETE_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
   const stateValue = useMemo<StateValue>(
-    () => ({ tasks: state.tasks, status: state.status, today: state.today }),
-    [state.tasks, state.status, state.today],
+    () => ({
+      tasks: state.tasks,
+      plans: state.plans,
+      status: state.status,
+      today: state.today,
+    }),
+    [state.tasks, state.plans, state.status, state.today],
   );
 
   const actionsValue = useMemo<ActionsValue>(
-    () => ({ toggle, remove, removeSeries, addMany, refetch }),
-    [toggle, remove, removeSeries, addMany, refetch],
+    () => ({
+      toggle,
+      remove,
+      removeSeries,
+      addMany,
+      updateTask,
+      addPlan,
+      updatePlan,
+      removePlan,
+      refetch,
+    }),
+    [toggle, remove, removeSeries, addMany, updateTask, addPlan, updatePlan, removePlan, refetch],
   );
 
   return (
@@ -619,4 +924,3 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     </ActionsContext.Provider>
   );
 }
-

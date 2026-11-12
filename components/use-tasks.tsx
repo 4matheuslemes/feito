@@ -6,13 +6,22 @@ import type { DeleteScope } from "@/components/delete-sheet";
 import type { Task } from "@/lib/types";
 
 /**
- * Lê e age sobre o store único de tarefas (TasksProvider, montado no layout).
- * Não busca nada por conta própria: Home e Agenda só filtram o que exibem.
+ * Lê e age sobre o store único de tarefas e planos (TasksProvider, montado no layout).
+ * Não busca nada por conta própria: as telas só filtram o que exibem.
  * As ações são otimistas e falam direto com o Supabase pelo navegador.
  */
 export function useTasks() {
-  const { tasks, status, today } = useTasksState();
-  const { toggle, remove: removeItem, removeSeries, refetch } = useTasksActions();
+  const { tasks, plans, status, today } = useTasksState();
+  const {
+    toggle,
+    remove: removeItem,
+    removeSeries,
+    updateTask,
+    addPlan,
+    updatePlan,
+    removePlan,
+    refetch,
+  } = useTasksActions();
 
   const remove = useCallback(
     (task: Task, scope: DeleteScope) => {
@@ -23,7 +32,19 @@ export function useTasks() {
   );
 
   return useMemo(
-    () => ({ tasks, status, today, toggle, remove, refetch }),
-    [tasks, status, today, toggle, remove, refetch],
+    () => ({
+      tasks,
+      plans,
+      status,
+      today,
+      toggle,
+      remove,
+      updateTask,
+      addPlan,
+      updatePlan,
+      removePlan,
+      refetch,
+    }),
+    [tasks, plans, status, today, toggle, remove, updateTask, addPlan, updatePlan, removePlan, refetch],
   );
 }

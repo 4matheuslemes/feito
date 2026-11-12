@@ -33,6 +33,7 @@ export type TextFieldProps = {
   required?: boolean;
   disabled?: boolean;
   autoComplete?: string;
+  inputMode?: "text" | "decimal" | "numeric" | "email" | "search";
   maxLength?: number;
   showCount?: boolean;
   supportingText?: React.ReactNode;
@@ -55,6 +56,7 @@ export function TextField({
   required,
   disabled = false,
   autoComplete,
+  inputMode,
   maxLength,
   showCount = false,
   supportingText,
@@ -183,6 +185,7 @@ export function TextField({
             required={required}
             disabled={disabled}
             autoComplete={autoComplete}
+            inputMode={inputMode}
             maxLength={maxLength}
             aria-invalid={hasError ? true : undefined}
             aria-describedby={showFooter ? helperId : undefined}

@@ -141,3 +141,43 @@ export function formatWithWeekdayBR(iso: string): string {
   return `${DAY_SHORT[parseISODate(iso).getDay()]} ${formatShortBR(iso)}`;
 }
 
+
+/** Primeiro dia da semana no app: 1 = segunda-feira (0 = domingo). */
+export const WEEK_START_DAY = 1;
+
+/** Diferença em dias de calendário (b - a) entre duas datas ISO. */
+export function diffDaysISO(a: string, b: string): number {
+  return Math.round(
+    (parseISODate(b).getTime() - parseISODate(a).getTime()) / 86_400_000,
+  );
+}
+
+/** Data do primeiro dia (segunda-feira) da semana que contém a data. */
+export function startOfWeekISO(iso: string): string {
+  const d = parseISODate(iso);
+  const offset = (d.getDay() - WEEK_START_DAY + 7) % 7;
+  d.setDate(d.getDate() - offset);
+  return toISODate(d);
+}
+
+/** Data do último dia (domingo) da semana que contém a data. */
+export function endOfWeekISO(iso: string): string {
+  return addDaysISO(startOfWeekISO(iso), 6);
+}
+
+/** Ex.: "9 a 15 de novembro", "30 de novembro a 6 de dezembro". */
+export function formatDateRange(startISO: string, endISO: string): string {
+  const start = parseISODate(startISO);
+  const end = parseISODate(endISO);
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const sameMonth = sameYear && start.getMonth() === end.getMonth();
+  if (startISO === endISO) {
+    return `${end.getDate()} de ${MONTH_NAMES[end.getMonth()]}`;
+  }
+  if (sameMonth) {
+    return `${start.getDate()} a ${end.getDate()} de ${MONTH_NAMES[end.getMonth()]}`;
+  }
+  const left = `${start.getDate()} de ${MONTH_NAMES[start.getMonth()]}${sameYear ? "" : ` de ${start.getFullYear()}`}`;
+  const right = `${end.getDate()} de ${MONTH_NAMES[end.getMonth()]}${sameYear ? "" : ` de ${end.getFullYear()}`}`;
+  return `${left} a ${right}`;
+}
