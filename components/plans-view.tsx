@@ -4,9 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AddIcon, TaskAltIcon } from "@/components/icons";
 import { PlanSheet } from "@/components/plan-sheet";
+import { Money } from "@/components/privacy-provider";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import { formatMoney } from "@/lib/money";
 import {
   buildLedger,
   countdownLabel,
@@ -162,7 +162,7 @@ export function PlansView() {
                             finalBalance < 0 ? "text-error" : "text-on-surface"
                           }`}
                         >
-                          {formatMoney(finalBalance)}
+                          <Money value={finalBalance} />
                         </span>
                       </span>
                     )}

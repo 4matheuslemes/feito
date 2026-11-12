@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { DayCard } from "@/components/day-card";
 import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
+import { Money } from "@/components/privacy-provider";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import { WeekSummary } from "@/components/week-summary";
@@ -15,7 +16,6 @@ import {
   parseISODate,
   startOfWeekISO,
 } from "@/lib/dates";
-import { formatMoney } from "@/lib/money";
 import {
   buildLedger,
   projectionsForRange,
@@ -433,12 +433,12 @@ export function AgendaView() {
                       <>
                         {money.entradas > 0 && (
                           <span className="text-primary">
-                            {formatMoney(money.entradas, { signed: true })}
+                            <Money value={money.entradas} signed />
                           </span>
                         )}
                         {money.saidas > 0 && (
                           <span className="text-on-surface-variant">
-                            {formatMoney(-money.saidas)}
+                            <Money value={-money.saidas} />
                           </span>
                         )}
                       </>

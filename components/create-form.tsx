@@ -7,6 +7,7 @@ import {
   PlanSelectField,
   ValueTypeSegmented,
 } from "@/components/edit-task-sheet";
+import { usePrivacy } from "@/components/privacy-provider";
 import { TextField } from "@/components/text-field";
 import { useTasksActions, useTasksState } from "@/components/tasks-provider";
 import {
@@ -181,6 +182,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
   const { plans } = useTasksState();
   const { addMany, refetch } = useTasksActions();
+  const { discreet } = usePrivacy();
 
   const [phase, setPhase] = useState<Phase>("input");
   const [text, setText] = useState("");
@@ -543,6 +545,9 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     inputMode="decimal"
                     placeholder="0,00"
                     value={draft.valor}
+                    supportingText={
+                      discreet ? "Valores escondidos na tela" : undefined
+                    }
                     error={
                       draft.valor.trim() !== "" &&
                       (parseMoney(draft.valor) ?? 0) <= 0

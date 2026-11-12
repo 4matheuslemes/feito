@@ -1,6 +1,6 @@
 "use client";
 
-import { formatMoney } from "@/lib/money";
+import { Money } from "@/components/privacy-provider";
 import { summarizeTasks, type PlanProjection } from "@/lib/plans";
 import type { Plan, Task } from "@/lib/types";
 
@@ -53,21 +53,21 @@ export function WeekSummary({
         <span>
           <span className="text-on-surface-variant">Entradas: </span>
           <span className="type-label-medium text-primary">
-            {formatMoney(summary.entradas, { signed: true })}
+            <Money value={summary.entradas} signed />
           </span>
         </span>
 
         <span>
           <span className="text-on-surface-variant">Saídas: </span>
           <span className="type-label-medium text-on-surface-variant">
-            {formatMoney(-summary.saidas)}
+            <Money value={-summary.saidas} />
           </span>
         </span>
 
         <span>
           <span className="text-on-surface-variant">Saldo do período: </span>
           <span className={`type-label-medium ${saldoClass}`}>
-            {formatMoney(summary.saldo, { signed: true })}
+            <Money value={summary.saldo} signed />
           </span>
         </span>
       </div>
@@ -82,7 +82,7 @@ export function WeekSummary({
               planProjectedBalance! < 0 ? "text-error" : "text-on-surface"
             }`}
           >
-            {formatMoney(planProjectedBalance!)}
+            <Money value={planProjectedBalance!} />
           </span>
         </div>
       )}
@@ -101,7 +101,7 @@ export function WeekSummary({
                   saldo < 0 ? "text-error" : "text-on-surface"
                 }`}
               >
-                {formatMoney(saldo)}
+                <Money value={saldo} />
               </span>
             </p>
           ))}

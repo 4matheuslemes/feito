@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, ExpandMoreIcon } from "@/components/icons";
+import { usePrivacy } from "@/components/privacy-provider";
 import { useTasksActions, useTasksState } from "@/components/tasks-provider";
 import { TextField } from "@/components/text-field";
 import { isValidISODate } from "@/lib/dates";
@@ -142,6 +143,7 @@ export function EditTaskSheet({
 }) {
   const { plans } = useTasksState();
   const { updateTask } = useTasksActions();
+  const { discreet } = usePrivacy();
 
   const [titulo, setTitulo] = useState(task.titulo);
   const [data, setData] = useState(task.data);
@@ -248,6 +250,9 @@ export function EditTaskSheet({
             inputMode="decimal"
             placeholder="0,00"
             value={valorText}
+            supportingText={
+              discreet ? "Valores escondidos na tela" : undefined
+            }
             error={invalidValor ? "Informe um valor válido." : undefined}
             onChange={(event) => setValorText(event.target.value)}
           />

@@ -4,7 +4,7 @@ import { memo, useState } from "react";
 import { DeleteSheet, type DeleteScope } from "@/components/delete-sheet";
 import { EditTaskSheet } from "@/components/edit-task-sheet";
 import { MoreVertIcon } from "@/components/icons";
-import { formatMoney } from "@/lib/money";
+import { Money } from "@/components/privacy-provider";
 import { hasValue } from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
@@ -36,11 +36,6 @@ function TaskItemBase({
   const [editOpen, setEditOpen] = useState(false);
 
   const showMoney = hasValue(task);
-  const moneyLabel = showMoney
-    ? task.tipo === "entrada"
-      ? formatMoney(task.valor, { signed: true })
-      : formatMoney(-Math.abs(task.valor))
-    : null;
   const moneyClass =
     task.tipo === "entrada" ? "text-primary" : "text-on-surface-variant";
 
@@ -131,11 +126,11 @@ function TaskItemBase({
         </span>
       )}
 
-      {moneyLabel && (
+      {showMoney && (
         <span
           className={`type-label-large shrink-0 whitespace-nowrap pr-1 tabular-nums ${moneyClass}`}
         >
-          {moneyLabel}
+          <Money value={task.valor} tipo={task.tipo} />
         </span>
       )}
 

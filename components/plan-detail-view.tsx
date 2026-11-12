@@ -14,6 +14,7 @@ import {
   TaskAltIcon,
 } from "@/components/icons";
 import { DeletePlanDialog, PlanSheet } from "@/components/plan-sheet";
+import { Money } from "@/components/privacy-provider";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import { WeekSummary } from "@/components/week-summary";
@@ -24,7 +25,6 @@ import {
   parseISODate,
   startOfWeekISO,
 } from "@/lib/dates";
-import { formatMoney } from "@/lib/money";
 import {
   buildLedger,
   countdownLabel,
@@ -262,7 +262,7 @@ export function PlanDetailView() {
                 plan.saldo_inicial < 0 ? "text-error" : "text-on-surface"
               }`}
             >
-              {formatMoney(plan.saldo_inicial)}
+              <Money value={plan.saldo_inicial} />
             </p>
           </div>
 
@@ -275,21 +275,21 @@ export function PlanDetailView() {
                 finalBalance < 0 ? "text-error" : "text-on-surface"
               }`}
             >
-              {formatMoney(finalBalance)}
+              <Money value={finalBalance} />
             </p>
           </div>
 
           <div>
             <p className="type-body-small text-on-surface-variant">Entradas</p>
             <p className="type-title-small mt-0.5 text-primary">
-              {formatMoney(summary.entradas, { signed: true })}
+              <Money value={summary.entradas} signed />
             </p>
           </div>
 
           <div>
             <p className="type-body-small text-on-surface-variant">Saídas</p>
             <p className="type-title-small mt-0.5 text-on-surface-variant">
-              {formatMoney(-summary.saidas)}
+              <Money value={-summary.saidas} />
             </p>
           </div>
         </div>

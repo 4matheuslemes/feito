@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePrivacy } from "@/components/privacy-provider";
 import { useTasksActions } from "@/components/tasks-provider";
 import { TextField } from "@/components/text-field";
 import { isValidISODate } from "@/lib/dates";
@@ -25,6 +26,7 @@ export function PlanSheet({
   onClose: () => void;
 }) {
   const { addPlan, updatePlan } = useTasksActions();
+  const { discreet } = usePrivacy();
 
   const [nome, setNome] = useState(plan?.nome ?? "");
   const [dataInicio, setDataInicio] = useState(plan?.data_inicio ?? "");
@@ -165,6 +167,9 @@ export function PlanSheet({
             inputMode="decimal"
             placeholder="0,00"
             value={saldoText}
+            supportingText={
+              discreet ? "Valores escondidos na tela" : undefined
+            }
             error={invalidSaldo ? "Informe um valor válido." : undefined}
             onChange={(event) => setSaldoText(event.target.value)}
           />

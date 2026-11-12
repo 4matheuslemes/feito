@@ -13,8 +13,17 @@ export function roundMoney(value: number): number {
 
 /**
  * "R$ 1.400,50". Negativo sempre com "− " na frente; `signed` coloca "+ " nos positivos.
+ * Quando `discreet: true`, vira "R$ ••••".
  */
-export function formatMoney(value: number, options?: { signed?: boolean }): string {
+export const DISCREET_MASK = "R$ ••••";
+
+export function formatMoney(
+  value: number,
+  options?: { signed?: boolean; discreet?: boolean },
+): string {
+  if (options?.discreet) {
+    return DISCREET_MASK;
+  }
   const rounded = roundMoney(value);
   const body = `R$ ${NUMBER_FORMAT.format(Math.abs(rounded))}`;
   if (rounded < 0) return `− ${body}`;
