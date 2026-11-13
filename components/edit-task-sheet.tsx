@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
+import { EtiquetaSelectField } from "@/components/etiqueta-select-field";
 import { CheckIcon, ExpandMoreIcon } from "@/components/icons";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useTasksActions, useTasksState } from "@/components/tasks-provider";
@@ -141,7 +142,7 @@ export function EditTaskSheet({
   task: Task;
   onClose: () => void;
 }) {
-  const { plans } = useTasksState();
+  const { plans, etiquetas } = useTasksState();
   const { updateTask } = useTasksActions();
   const { discreet } = usePrivacy();
 
@@ -150,6 +151,7 @@ export function EditTaskSheet({
   const [valorText, setValorText] = useState(() => formatInitialMoney(task.valor));
   const [tipo, setTipo] = useState<TipoValor>(task.tipo ?? "saida");
   const [planoId, setPlanoId] = useState(task.plano_id ?? "");
+  const [etiquetaId, setEtiquetaId] = useState(task.etiqueta_id ?? "");
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -185,6 +187,7 @@ export function EditTaskSheet({
       parsedValor !== null && parsedValor > 0 ? parsedValor : null;
     const nextTipo: TipoValor | null = nextValor !== null ? tipo : null;
     const nextPlanoId = planoId || null;
+    const nextEtiquetaId = etiquetaId || null;
 
     updateTask(task.id, {
       titulo: trimmedTitulo,
@@ -192,6 +195,7 @@ export function EditTaskSheet({
       valor: nextValor,
       tipo: nextTipo,
       plano_id: nextPlanoId,
+      etiqueta_id: nextEtiquetaId,
     });
     onClose();
   }
@@ -268,6 +272,13 @@ export function EditTaskSheet({
             value={planoId}
             onChange={setPlanoId}
             plans={plans}
+          />
+
+          <EtiquetaSelectField
+            id="edit-etiqueta"
+            value={etiquetaId}
+            onChange={setEtiquetaId}
+            etiquetas={etiquetas}
           />
 
           <div className="flex justify-end gap-2 pt-2">

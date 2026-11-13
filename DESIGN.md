@@ -138,3 +138,28 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Valor no item (`components/task-item.tsx`):** exibido à direita do título em `label-large` com `tabular-nums`: entradas como `+ R$ 500,00` em `primary`, saídas como `− R$ 350,00` em `on-surface-variant`. Quando não há valor, nada é renderizado.
 - **Resumo de semana (`components/week-summary.tsx`):** cartão em `surface-container-low` (canto de 16px, padding `16px × 12px`) exibindo Entradas (`primary`), Saídas (`on-surface-variant`) e Saldo do período (`error` quando negativo, `primary` quando positivo). No detalhe de um plano, mostra também o "Saldo projetado ao fim do período" acumulado até o domingo da semana; na Home e na Agenda, lista o saldo projetado acumulado de cada plano com itens com valor na janela. Oculto quando nenhum item do período possui valor.
 - **Telas de planos (`/planos` e `/planos/[id]`):** cartões em `surface-container-low` (canto de 16px) com nome em `title-medium`, contagem `"12 de 46"` em `label-large`, barra linear de 4px (`surface-container-highest` / `primary`), contagem regressiva (`"Faltam N dias"`, `"Termina hoje"` ou `"Encerrado"`) e saldo projetado final. O detalhe agrupa os itens por semana (segunda a domingo, `WEEK_START_DAY = 1`) com a semana atual aberta por padrão e o `DayCard` para cada dia.
+
+## 13. Etiquetas
+
+- **Cores e papéis (Material 3 tonal containers):**
+  Cada etiqueta possui uma cor (`verde`, `azul`, `ciano`, `amarelo`, `laranja`, `vermelho`, `rosa`, `roxo`), estruturada como contêiner tonal suave com alto contraste de texto (`--md-tag-<cor>-container` e `--md-on-tag-<cor>-container`). Classes utilitárias `.tag-<cor>` aplicam fundo e cor do texto automaticamente.
+
+| Cor | Claro (Container / On) | Escuro (Container / On) |
+|---|---|---|
+| verde | `#BEEFBE` / `#002108` | `#25502C` / `#BEEFBE` |
+| azul | `#D2E4FF` / `#001C37` | `#0B497C` / `#D2E4FF` |
+| ciano | `#A3EFF7` / `#002022` | `#004F55` / `#A3EFF7` |
+| amarelo | `#FFE17A` / `#231B00` | `#554500` / `#FFE17A` |
+| laranja | `#FFDCC5` / `#301400` | `#703700` / `#FFDCC5` |
+| vermelho | `#FFDAD6` / `#410002` | `#7F2923` / `#FFDAD6` |
+| rosa | `#FFD8EC` / `#3B002D` | `#712E5C` / `#FFD8EC` |
+| roxo | `#E9DDFF` / `#220B4E` | `#4E3B7C` / `#E9DDFF` |
+
+- **Regras de exibição do Chip (`components/tag-chip.tsx`):**
+  * **Lista de tarefas (Home e Agenda):** chip pequeno de 24px de altura, cantos arredondados full (`rounded-full`), padding horizontal de 8px (`px-2`), ícone de 16px à esquerda, tipografia em `label-medium` (12/16 500) com truncamento de texto se necessário.
+  * **Tela de Etiquetas (`/etiquetas`):** chip maior de 32px de altura, `px-3`, ícone de 20px, tipografia em `title-small` (14/20 500).
+  * **Filtro na Agenda (`components/agenda-view.tsx`):** filter chips M3 de 32px de altura com cantos de 8px (`rounded-lg`), em linha horizontal com rolagem suave (`overflow-x-auto no-scrollbar`). Chip inativo: contorno de 1px `outline` e texto em `on-surface`. Chip ativo: sem borda, preenchido com `secondary-container` e texto `on-secondary-container`, com `CheckIcon` (18px) à esquerda do ícone da etiqueta.
+
+- **Ícones suportados (20 ícones oficiais Material Symbols Rounded, 24px, peso 400):**
+  `payments`, `savings`, `receipt_long`, `shopping_cart`, `home`, `bolt`, `water_drop`, `wifi`, `directions_car`, `local_gas_station`, `favorite`, `fitness_center`, `work`, `school`, `groups`, `child_care`, `pets`, `restaurant`, `flight`, `build` (com fallback para `label`).
+

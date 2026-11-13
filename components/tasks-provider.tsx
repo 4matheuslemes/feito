@@ -12,27 +12,31 @@ import {
 } from "react";
 import { useToast } from "@/components/toast";
 import { todayISO } from "@/lib/dates";
-import { mapPlanRow, mapTaskRow } from "@/lib/plans";
+import { CORES_ETIQUETA, mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
 import { createClient } from "@/lib/supabase/client";
-import type { Plan, Task } from "@/lib/types";
+import type { Etiqueta, Plan, Task } from "@/lib/types";
 
 export type StoreStatus = "loading" | "ready" | "error";
 
 /** Campos de uma tarefa que podem ser editados pelo usuário. */
 export type TaskEdit = Partial<
-  Pick<Task, "titulo" | "data" | "valor" | "tipo" | "plano_id">
+  Pick<Task, "titulo" | "data" | "valor" | "tipo" | "plano_id" | "etiqueta_id">
 >;
 /** Campos editáveis de um plano. */
 export type PlanInput = Omit<Plan, "id">;
 export type PlanEdit = Partial<PlanInput>;
+/** Campos editáveis de uma etiqueta. */
+export type EtiquetaInput = Omit<Etiqueta, "id">;
+export type EtiquetaEdit = Partial<EtiquetaInput>;
 
 const PAGE_SIZE = 1000;
 const TASK_COLUMNS =
-  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, valor, tipo";
+  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, valor, tipo";
 const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
+const ETIQUETA_COLUMNS = "id, nome, cor, icone";
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_VERSION = 3;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -46,6 +50,9 @@ const EDIT_ERROR = "Não foi possível salvar o item. A alteração foi desfeita
 const PLAN_ADD_ERROR = "Não foi possível criar o plano. Tente de novo.";
 const PLAN_EDIT_ERROR = "Não foi possível salvar o plano. A alteração foi desfeita.";
 const PLAN_DELETE_ERROR = "Não foi possível excluir o plano. Ele foi restaurado.";
+const ETIQUETA_ADD_ERROR = "Não foi possível criar a etiqueta. Tente de novo.";
+const ETIQUETA_EDIT_ERROR = "Não foi possível salvar a etiqueta. A alteração foi desfeita.";
+const ETIQUETA_DELETE_ERROR = "Não foi possível excluir a etiqueta. Ela foi restaurada.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -69,6 +76,13 @@ function comparePlans(a: Plan, b: Plan): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Etiquetas: ordem alfabética de nome, depois id. */
+function compareEtiquetas(a: Etiqueta, b: Etiqueta): number {
+  const byName = collator.compare(a.nome, b.nome);
+  if (byName !== 0) return byName;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 function sameTask(a: Task, b: Task): boolean {
   return (
     a.id === b.id &&
@@ -79,6 +93,7 @@ function sameTask(a: Task, b: Task): boolean {
     a.grupo === b.grupo &&
     a.criado_em === b.criado_em &&
     a.plano_id === b.plano_id &&
+    a.etiqueta_id === b.etiqueta_id &&
     a.valor === b.valor &&
     a.tipo === b.tipo
   );
@@ -91,6 +106,15 @@ function samePlan(a: Plan, b: Plan): boolean {
     a.data_inicio === b.data_inicio &&
     a.data_fim === b.data_fim &&
     a.saldo_inicial === b.saldo_inicial
+  );
+}
+
+function sameEtiqueta(a: Etiqueta, b: Etiqueta): boolean {
+  return (
+    a.id === b.id &&
+    a.nome === b.nome &&
+    a.cor === b.cor &&
+    a.icone === b.icone
   );
 }
 
@@ -114,6 +138,7 @@ function matches<T extends object>(item: T, expected: Partial<T>): boolean {
 type State = {
   tasks: Task[];
   plans: Plan[];
+  etiquetas: Etiqueta[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -121,20 +146,30 @@ type State = {
 
 type Action =
   | { type: "today"; today: string }
-  | { type: "hydrate"; tasks: Task[]; plans: Plan[] }
+  | { type: "hydrate"; tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[] }
   | { type: "reset" }
   | { type: "loading" }
   | { type: "failed" }
-  | { type: "merge"; tasks: Task[]; plans: Plan[]; locked: ReadonlySet<string> }
+  | { type: "merge"; tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[]; locked: ReadonlySet<string> }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
   | { type: "remove"; ids: ReadonlySet<string> }
   | { type: "add"; tasks: Task[] }
   | { type: "addPlan"; plan: Plan }
   | { type: "updatePlan"; id: string; changes: Partial<Plan>; guard?: Partial<Plan> }
   | { type: "removePlan"; id: string }
-  | { type: "restorePlan"; plan: Plan; taskIds: ReadonlySet<string> };
+  | { type: "restorePlan"; plan: Plan; taskIds: ReadonlySet<string> }
+  | { type: "addEtiqueta"; etiqueta: Etiqueta }
+  | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
+  | { type: "removeEtiqueta"; id: string }
+  | { type: "restoreEtiqueta"; etiqueta: Etiqueta; taskIds: ReadonlySet<string> };
 
-const INITIAL_STATE: State = { tasks: [], plans: [], status: "loading", today: null };
+const INITIAL_STATE: State = {
+  tasks: [],
+  plans: [],
+  etiquetas: [],
+  status: "loading",
+  today: null,
+};
 
 /**
  * Mescla o resultado da rede com o estado local. Ids "travados" (mutação em
@@ -180,7 +215,13 @@ function reducer(state: State, action: Action): State {
       // Nunca sobrescreve dados mais novos que já estão no store.
       return state.status === "ready"
         ? state
-        : { ...state, tasks: action.tasks, plans: action.plans, status: "ready" };
+        : {
+            ...state,
+            tasks: action.tasks,
+            plans: action.plans,
+            etiquetas: action.etiquetas,
+            status: "ready",
+          };
     case "reset":
       return { ...INITIAL_STATE, today: state.today };
     case "loading":
@@ -191,9 +232,19 @@ function reducer(state: State, action: Action): State {
     case "merge": {
       const tasks = mergeById(state.tasks, action.tasks, action.locked, sameTask, compareTasks);
       const plans = mergeById(state.plans, action.plans, action.locked, samePlan, comparePlans);
-      return state.status === "ready" && tasks === state.tasks && plans === state.plans
+      const etiquetas = mergeById(
+        state.etiquetas,
+        action.etiquetas,
+        action.locked,
+        sameEtiqueta,
+        compareEtiquetas,
+      );
+      return state.status === "ready" &&
+        tasks === state.tasks &&
+        plans === state.plans &&
+        etiquetas === state.etiquetas
         ? state
-        : { ...state, tasks, plans, status: "ready" };
+        : { ...state, tasks, plans, etiquetas, status: "ready" };
     }
     case "update": {
       const target = state.tasks.find((task) => task.id === action.id);
@@ -258,6 +309,44 @@ function reducer(state: State, action: Action): State {
       );
       return { ...state, plans, tasks };
     }
+    case "addEtiqueta": {
+      const etiquetas = [
+        ...state.etiquetas.filter((item) => item.id !== action.etiqueta.id),
+        action.etiqueta,
+      ].sort(compareEtiquetas);
+      return { ...state, etiquetas };
+    }
+    case "updateEtiqueta": {
+      const target = state.etiquetas.find((item) => item.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (sameEtiqueta(updated, target)) return state;
+      const etiquetas = state.etiquetas
+        .map((item) => (item === target ? updated : item))
+        .sort(compareEtiquetas);
+      return { ...state, etiquetas };
+    }
+    case "removeEtiqueta": {
+      // Os itens ficam, só perdem a etiqueta (o banco zera etiqueta_id).
+      const etiquetas = state.etiquetas.filter((item) => item.id !== action.id);
+      const tasks = state.tasks.map((task) =>
+        task.etiqueta_id === action.id ? { ...task, etiqueta_id: null } : task,
+      );
+      return { ...state, etiquetas, tasks };
+    }
+    case "restoreEtiqueta": {
+      const etiquetas = [
+        ...state.etiquetas.filter((item) => item.id !== action.etiqueta.id),
+        action.etiqueta,
+      ].sort(compareEtiquetas);
+      const tasks = state.tasks.map((task) =>
+        action.taskIds.has(task.id) && task.etiqueta_id === null
+          ? { ...task, etiqueta_id: action.etiqueta.id }
+          : task,
+      );
+      return { ...state, etiquetas, tasks };
+    }
   }
 }
 
@@ -316,6 +405,7 @@ function isTaskLike(value: unknown): value is Task {
     typeof row.data === "string" &&
     typeof row.feito === "boolean" &&
     (row.plano_id === null || typeof row.plano_id === "string") &&
+    (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
     (row.valor === null || typeof row.valor === "number") &&
     (row.tipo === null || row.tipo === "entrada" || row.tipo === "saida")
   );
@@ -333,7 +423,19 @@ function isPlanLike(value: unknown): value is Plan {
   );
 }
 
-type Snapshot = { tasks: Task[]; plans: Plan[] };
+function isEtiquetaLike(value: unknown): value is Etiqueta {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.nome === "string" &&
+    typeof row.cor === "string" &&
+    (CORES_ETIQUETA as readonly string[]).includes(row.cor) &&
+    typeof row.icone === "string"
+  );
+}
+
+type Snapshot = { tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[] };
 
 function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
@@ -343,11 +445,13 @@ function readSnapshot(userId: string): Snapshot | null {
       v?: unknown;
       tasks?: unknown;
       plans?: unknown;
+      etiquetas?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
     if (!Array.isArray(parsed.plans) || !parsed.plans.every(isPlanLike)) return null;
-    return { tasks: parsed.tasks, plans: parsed.plans };
+    if (!Array.isArray(parsed.etiquetas) || !parsed.etiquetas.every(isEtiquetaLike)) return null;
+    return { tasks: parsed.tasks, plans: parsed.plans, etiquetas: parsed.etiquetas };
   } catch {
     return null;
   }
@@ -356,7 +460,12 @@ function readSnapshot(userId: string): Snapshot | null {
 function writeSnapshot(userId: string, snapshot: Snapshot): void {
   storageSet(
     SNAPSHOT_PREFIX + userId,
-    JSON.stringify({ v: SNAPSHOT_VERSION, tasks: snapshot.tasks, plans: snapshot.plans }),
+    JSON.stringify({
+      v: SNAPSHOT_VERSION,
+      tasks: snapshot.tasks,
+      plans: snapshot.plans,
+      etiquetas: snapshot.etiquetas,
+    }),
   );
 }
 
@@ -391,11 +500,22 @@ async function fetchAllPlans(): Promise<Plan[] | null> {
   return (data as Record<string, unknown>[]).map(mapPlanRow);
 }
 
+/** Consulta única com todas as etiquetas do usuário. */
+async function fetchAllEtiquetas(): Promise<Etiqueta[] | null> {
+  const { data, error } = await createClient()
+    .from("etiquetas")
+    .select(ETIQUETA_COLUMNS)
+    .order("nome", { ascending: true });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapEtiquetaRow);
+}
+
 /* ------------------------------ Contextos ----------------------------- */
 
 type StateValue = {
   tasks: Task[];
   plans: Plan[];
+  etiquetas: Etiqueta[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -410,6 +530,9 @@ type ActionsValue = {
   addPlan: (input: PlanInput) => void;
   updatePlan: (id: string, changes: PlanEdit) => void;
   removePlan: (id: string) => void;
+  addEtiqueta: (input: EtiquetaInput) => void;
+  updateEtiqueta: (id: string, changes: EtiquetaEdit) => void;
+  removeEtiqueta: (id: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -498,15 +621,21 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     const run = (async () => {
       let tasks: Task[] | null = null;
       let plans: Plan[] | null = null;
+      let etiquetas: Etiqueta[] | null = null;
       try {
-        [tasks, plans] = await Promise.all([fetchAllTasks(), fetchAllPlans()]);
+        [tasks, plans, etiquetas] = await Promise.all([
+          fetchAllTasks(),
+          fetchAllPlans(),
+          fetchAllEtiquetas(),
+        ]);
       } catch {
         tasks = null;
         plans = null;
+        etiquetas = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
-      if (!tasks || !plans) {
+      if (!tasks || !plans || !etiquetas) {
         dispatch({ type: "failed" });
         return false;
       }
@@ -517,7 +646,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         if (at >= startedAt) locked.add(id);
         else touchedRef.current.delete(id);
       }
-      dispatch({ type: "merge", tasks, plans, locked });
+      dispatch({ type: "merge", tasks, plans, etiquetas, locked });
       return true;
     })().finally(() => {
       if (inFlightRef.current === run) inFlightRef.current = null;
@@ -544,7 +673,12 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     if (!snapshot) return;
     hydratedUserRef.current = lastUser;
     lastWrittenRef.current = snapshot;
-    dispatch({ type: "hydrate", tasks: snapshot.tasks, plans: snapshot.plans });
+    dispatch({
+      type: "hydrate",
+      tasks: snapshot.tasks,
+      plans: snapshot.plans,
+      etiquetas: snapshot.etiquetas,
+    });
   }, []);
 
   /* ---- Usuário, saída e revalidação em segundo plano ---- */
@@ -575,7 +709,12 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         hydratedUserRef.current = id;
         if (snapshot) {
           lastWrittenRef.current = snapshot;
-          dispatch({ type: "hydrate", tasks: snapshot.tasks, plans: snapshot.plans });
+          dispatch({
+            type: "hydrate",
+            tasks: snapshot.tasks,
+            plans: snapshot.plans,
+            etiquetas: snapshot.etiquetas,
+          });
         }
       }
       void revalidate();
@@ -614,12 +753,19 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     function persistNow() {
       const id = userIdRef.current;
-      const { tasks, plans, status } = stateRef.current;
+      const { tasks, plans, etiquetas, status } = stateRef.current;
       const last = lastWrittenRef.current;
       if (!id || status !== "ready") return;
-      if (last && last.tasks === tasks && last.plans === plans) return;
-      lastWrittenRef.current = { tasks, plans };
-      writeSnapshot(id, { tasks, plans });
+      if (
+        last &&
+        last.tasks === tasks &&
+        last.plans === plans &&
+        last.etiquetas === etiquetas
+      ) {
+        return;
+      }
+      lastWrittenRef.current = { tasks, plans, etiquetas };
+      writeSnapshot(id, { tasks, plans, etiquetas });
     }
 
     function onHide() {
@@ -647,9 +793,24 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const id = userIdRef.current;
       const last = lastWrittenRef.current;
       if (!id) return;
-      if (last && last.tasks === state.tasks && last.plans === state.plans) return;
-      lastWrittenRef.current = { tasks: state.tasks, plans: state.plans };
-      writeSnapshot(id, { tasks: state.tasks, plans: state.plans });
+      if (
+        last &&
+        last.tasks === state.tasks &&
+        last.plans === state.plans &&
+        last.etiquetas === state.etiquetas
+      ) {
+        return;
+      }
+      lastWrittenRef.current = {
+        tasks: state.tasks,
+        plans: state.plans,
+        etiquetas: state.etiquetas,
+      };
+      writeSnapshot(id, {
+        tasks: state.tasks,
+        plans: state.plans,
+        etiquetas: state.etiquetas,
+      });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [state]);
@@ -890,14 +1051,126 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [beginMutation, endMutation, showToast],
   );
 
+  const addEtiqueta = useCallback(
+    (input: EtiquetaInput) => {
+      const id = crypto.randomUUID();
+      const etiqueta: Etiqueta = { id, ...input };
+      beginMutation([id]);
+      dispatch({ type: "addEtiqueta", etiqueta });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let userId = userIdRef.current;
+          if (!userId) {
+            const { data } = await supabase.auth.getSession();
+            userId = data.session?.user?.id ?? null;
+          }
+          if (userId) {
+            const { error } = await supabase
+              .from("etiquetas")
+              .insert({ id, user_id: userId, ...input });
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "removeEtiqueta", id });
+          showToast(ETIQUETA_ADD_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const updateEtiqueta = useCallback(
+    (id: string, changes: EtiquetaEdit) => {
+      const current = stateRef.current.etiquetas.find((item) => item.id === id);
+      if (!current) return;
+      const keys = Object.keys(changes) as (keyof EtiquetaEdit)[];
+      if (keys.length === 0) return;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, current[key]]),
+      ) as EtiquetaEdit;
+
+      beginMutation([id]);
+      dispatch({ type: "updateEtiqueta", id, changes });
+
+      enqueue(id, async () => {
+        let ok = false;
+        try {
+          const { data, error } = await createClient()
+            .from("etiquetas")
+            .update(changes)
+            .eq("id", id)
+            .select("id");
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({
+            type: "updateEtiqueta",
+            id,
+            changes: previous,
+            guard: changes,
+          });
+          showToast(ETIQUETA_EDIT_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const removeEtiqueta = useCallback(
+    (id: string) => {
+      const etiqueta = stateRef.current.etiquetas.find((item) => item.id === id);
+      if (!etiqueta) return;
+      const taskIds = stateRef.current.tasks
+        .filter((task) => task.etiqueta_id === id)
+        .map((task) => task.id);
+
+      beginMutation([id, ...taskIds]);
+      dispatch({ type: "removeEtiqueta", id });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient()
+            .from("etiquetas")
+            .delete()
+            .eq("id", id);
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation([id, ...taskIds]);
+        if (!ok) {
+          dispatch({
+            type: "restoreEtiqueta",
+            etiqueta,
+            taskIds: new Set(taskIds),
+          });
+          showToast(ETIQUETA_DELETE_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
   const stateValue = useMemo<StateValue>(
     () => ({
       tasks: state.tasks,
       plans: state.plans,
+      etiquetas: state.etiquetas,
       status: state.status,
       today: state.today,
     }),
-    [state.tasks, state.plans, state.status, state.today],
+    [state.tasks, state.plans, state.etiquetas, state.status, state.today],
   );
 
   const actionsValue = useMemo<ActionsValue>(
@@ -910,9 +1183,25 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       addPlan,
       updatePlan,
       removePlan,
+      addEtiqueta,
+      updateEtiqueta,
+      removeEtiqueta,
       refetch,
     }),
-    [toggle, remove, removeSeries, addMany, updateTask, addPlan, updatePlan, removePlan, refetch],
+    [
+      toggle,
+      remove,
+      removeSeries,
+      addMany,
+      updateTask,
+      addPlan,
+      updatePlan,
+      removePlan,
+      addEtiqueta,
+      updateEtiqueta,
+      removeEtiqueta,
+      refetch,
+    ],
   );
 
   return (

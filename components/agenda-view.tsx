@@ -2,18 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { DayCard } from "@/components/day-card";
 import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
 import { Money } from "@/components/privacy-provider";
+import { TagIcon } from "@/components/tag-icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import { WeekSummary } from "@/components/week-summary";
+import { WeekSection, type DayEntry } from "@/components/week-section";
 import {
   addDaysISO,
   endOfWeekISO,
-  formatDateRange,
-  formatLongBR,
-  parseISODate,
   startOfWeekISO,
 } from "@/lib/dates";
 import {
@@ -27,16 +24,6 @@ import {
 import type { Task } from "@/lib/types";
 
 type FilterKind = "todos" | "pendentes" | "concluidos";
-
-const SHORT_WEEKDAYS = [
-  "dom",
-  "seg",
-  "ter",
-  "qua",
-  "qui",
-  "sex",
-  "sáb",
-] as const;
 
 const MONTH_NAMES = [
   "Janeiro",
@@ -59,11 +46,6 @@ const FILTER_OPTIONS: { value: FilterKind; label: string }[] = [
   { value: "concluidos", label: "Concluídos" },
 ];
 
-function formatShortWeekdayDay(iso: string): string {
-  const d = parseISODate(iso);
-  return `${SHORT_WEEKDAYS[d.getDay()]} ${d.getDate()}`;
-}
-
 /** Ex.: "Novembro de 2026" a partir de "2026-11". */
 function formatMonthHeading(monthKey: string): string {
   const [year, month] = monthKey.split("-");
@@ -71,20 +53,15 @@ function formatMonthHeading(monthKey: string): string {
   return `${MONTH_NAMES[monthIndex] ?? month} de ${year}`;
 }
 
-type DayEntry = {
-  date: string;
-  items: Task[];
-  doneCount: number;
-  totalCount: number;
-  hasUnfinishedOverdue: boolean;
-};
-
 type WeekEntry = {
   weekStart: string;
   weekEnd: string;
   tasks: Task[];
   days: DayEntry[];
   projections: PlanProjection[];
+  doneCount: number;
+  totalCount: number;
+  money: MoneySummary;
 };
 
 type MonthEntry = {
@@ -97,9 +74,14 @@ type MonthEntry = {
 
 export function AgendaView() {
   // Tudo vem do store único (ordenado por data e título); a Agenda só filtra e agrupa.
-  const { tasks, plans, status, today, toggle, remove, refetch } = useTasks();
+  const { tasks, plans, etiquetas, status, today, toggle, remove, refetch } =
+    useTasks();
   const [filter, setFilter] = useState<FilterKind>("todos");
+  const [etiquetaFilter, setEtiquetaFilter] = useState<string | null>(null);
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [weekOverrides, setWeekOverrides] = useState<Record<string, boolean>>(
     {},
   );
   const [dayOverrides, setDayOverrides] = useState<Record<string, boolean>>({});
@@ -109,6 +91,13 @@ export function AgendaView() {
     setDayOverrides((prev) => ({
       ...prev,
       [date]: !(prev[date] ?? true),
+    }));
+  }, []);
+
+  const toggleWeek = useCallback((weekStart: string) => {
+    setWeekOverrides((prev) => ({
+      ...prev,
+      [weekStart]: !(prev[weekStart] ?? false),
     }));
   }, []);
 
@@ -126,6 +115,8 @@ export function AgendaView() {
 
     const allTasksByMonth = new Map<string, Task[]>();
     const totalByMonth = new Map<string, { done: number; total: number }>();
+    const allTasksByMonthWeek = new Map<string, Task[]>();
+    const totalByMonthWeek = new Map<string, { done: number; total: number }>();
     const totalByDay = new Map<
       string,
       { done: number; total: number; hasUnfinishedOverdue: boolean }
@@ -142,6 +133,17 @@ export function AgendaView() {
       if (task.feito) mStat.done += 1;
       totalByMonth.set(monthKey, mStat);
 
+      const weekStart = startOfWeekISO(task.data);
+      const mwKey = `${monthKey}:${weekStart}`;
+      const mwList = allTasksByMonthWeek.get(mwKey);
+      if (mwList) mwList.push(task);
+      else allTasksByMonthWeek.set(mwKey, [task]);
+
+      const mwStat = totalByMonthWeek.get(mwKey) ?? { done: 0, total: 0 };
+      mwStat.total += 1;
+      if (task.feito) mwStat.done += 1;
+      totalByMonthWeek.set(mwKey, mwStat);
+
       const dStat = totalByDay.get(task.data) ?? {
         done: 0,
         total: 0,
@@ -157,8 +159,11 @@ export function AgendaView() {
     }
 
     const filteredTasks = tasks.filter((task) => {
-      if (filter === "pendentes") return !task.feito;
-      if (filter === "concluidos") return task.feito;
+      if (filter === "pendentes" && task.feito) return false;
+      if (filter === "concluidos" && !task.feito) return false;
+      if (etiquetaFilter !== null && task.etiqueta_id !== etiquetaFilter) {
+        return false;
+      }
       return true;
     });
 
@@ -200,12 +205,21 @@ export function AgendaView() {
           const weekStart = startOfWeekISO(date);
           let week = weeksMap.get(weekStart);
           if (!week) {
+            const mwKey = `${monthKey}:${weekStart}`;
+            const mwStat = totalByMonthWeek.get(mwKey) ?? { done: 0, total: 0 };
+            const weekMoney = summarizeTasks(
+              allTasksByMonthWeek.get(mwKey) ?? [],
+            );
+
             week = {
               weekStart,
               weekEnd: endOfWeekISO(date),
               tasks: [],
               days: [],
               projections: [],
+              doneCount: mwStat.done,
+              totalCount: mwStat.total,
+              money: weekMoney,
             };
             weeksMap.set(weekStart, week);
           }
@@ -242,12 +256,48 @@ export function AgendaView() {
     }
 
     return { months: resultMonths, anchorDate: targetDate };
-  }, [tasks, plans, filter, today]);
+  }, [tasks, plans, filter, etiquetaFilter, today]);
+
+  const allVisibleWeekKeys = useMemo(() => {
+    return months.flatMap((m) => m.weeks.map((w) => w.weekStart));
+  }, [months]);
+
+  const allWeeksOpen =
+    allVisibleWeekKeys.length > 0 &&
+    allVisibleWeekKeys.every((key) => weekOverrides[key] === true);
+
+  const toggleAll = useCallback(() => {
+    if (allWeeksOpen) {
+      setWeekOverrides((prev) => {
+        const next = { ...prev };
+        for (const key of allVisibleWeekKeys) {
+          next[key] = false;
+        }
+        return next;
+      });
+    } else {
+      setMonthOverrides((prev) => {
+        const next = { ...prev };
+        for (const m of months) {
+          next[m.monthKey] = true;
+        }
+        return next;
+      });
+      setWeekOverrides((prev) => {
+        const next = { ...prev };
+        for (const key of allVisibleWeekKeys) {
+          next[key] = true;
+        }
+        return next;
+      });
+    }
+  }, [allWeeksOpen, allVisibleWeekKeys, months]);
 
   const scrollToDate = useCallback(
     (targetDate: string | null) => {
       if (!targetDate) return;
       const monthKey = targetDate.slice(0, 7);
+      const weekStart = startOfWeekISO(targetDate);
       const currentMonthKey = today ? today.slice(0, 7) : "";
       const isExpanded =
         monthOverrides[monthKey] ?? monthKey >= currentMonthKey;
@@ -256,26 +306,30 @@ export function AgendaView() {
         setMonthOverrides((prev) => ({ ...prev, [monthKey]: true }));
       }
 
+      setWeekOverrides((prev) => ({ ...prev, [weekStart]: true }));
       setDayOverrides((prev) => ({ ...prev, [targetDate]: true }));
 
       requestAnimationFrame(() => {
-        const el = document.getElementById(`agenda-day-${targetDate}`);
-        el?.scrollIntoView({ behavior: "instant", block: "start" });
+        const weekEl = document.getElementById(`agenda-week-${weekStart}`);
+        weekEl?.scrollIntoView({ behavior: "instant", block: "start" });
+        requestAnimationFrame(() => {
+          const dayEl = document.getElementById(`agenda-day-${targetDate}`);
+          dayEl?.scrollIntoView({ behavior: "instant", block: "start" });
+        });
       });
     },
     [monthOverrides, today],
   );
 
-  // Ao abrir a Agenda, rola (sem animação) até hoje ou até o próximo dia com itens
+  // Ao abrir a Agenda, rola até o cabeçalho da semana de hoje e abre essa semana, depois rola até o dia
   useEffect(() => {
     if (status !== "ready" || !today || didInitialScroll.current) return;
     didInitialScroll.current = true;
     if (!anchorDate) return;
     requestAnimationFrame(() => {
-      const el = document.getElementById(`agenda-day-${anchorDate}`);
-      el?.scrollIntoView({ behavior: "instant", block: "start" });
+      scrollToDate(anchorDate);
     });
-  }, [status, today, anchorDate]);
+  }, [status, today, anchorDate, scrollToDate]);
 
   // Esqueleto só na primeiríssima abertura (sem cópia local).
   if (status === "loading" || !today) return <TaskListSkeleton />;
@@ -321,15 +375,26 @@ export function AgendaView() {
         </div>
 
         {tasks.length > 0 && (
-          <button
-            type="button"
-            onClick={() => scrollToDate(anchorDate)}
-            className="flex min-h-12 shrink-0 items-center justify-center py-1"
-          >
-            <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
-              Hoje
-            </span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => scrollToDate(anchorDate)}
+              className="flex min-h-12 shrink-0 items-center justify-center py-1"
+            >
+              <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
+                Hoje
+              </span>
+            </button>
+            {allVisibleWeekKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAll}
+                className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
+              >
+                {allWeeksOpen ? "Recolher tudo" : "Expandir tudo"}
+              </button>
+            )}
+          </div>
         )}
       </header>
 
@@ -360,6 +425,60 @@ export function AgendaView() {
         </div>
       )}
 
+      {/* Filter chips horizontais de etiquetas */}
+      {tasks.length > 0 && etiquetas.length > 0 && (
+        <div
+          role="group"
+          aria-label="Filtrar por etiqueta"
+          className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1"
+        >
+          <button
+            type="button"
+            aria-pressed={etiquetaFilter === null}
+            onClick={() => setEtiquetaFilter(null)}
+            className={`state-layer type-label-medium flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
+              etiquetaFilter === null
+                ? "bg-secondary-container text-on-secondary-container"
+                : "border border-outline text-on-surface hover:bg-surface-container"
+            }`}
+          >
+            {etiquetaFilter === null && (
+              <CheckIcon size={18} className="shrink-0" />
+            )}
+            <span>Todas</span>
+          </button>
+
+          {etiquetas.map((etiqueta) => {
+            const active = etiquetaFilter === etiqueta.id;
+            return (
+              <button
+                key={etiqueta.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  setEtiquetaFilter((curr) =>
+                    curr === etiqueta.id ? null : etiqueta.id,
+                  )
+                }
+                className={`state-layer type-label-medium flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
+                  active
+                    ? "bg-secondary-container text-on-secondary-container"
+                    : "border border-outline text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                {active && <CheckIcon size={18} className="shrink-0" />}
+                <TagIcon
+                  name={etiqueta.icone}
+                  size={18}
+                  className="shrink-0"
+                />
+                <span className="truncate">{etiqueta.nome}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Estado vazio geral (sem compromissos cadastrados) */}
       {tasks.length === 0 && (
         <section className="flex flex-col items-center rounded-lg bg-surface-container-low px-6 py-8 text-center">
@@ -385,9 +504,11 @@ export function AgendaView() {
       {tasks.length > 0 && months.length === 0 && (
         <section className="rounded-lg bg-surface-container-low p-6 text-center">
           <p className="type-body-medium text-on-surface-variant">
-            {filter === "pendentes"
-              ? "Nenhum compromisso pendente."
-              : "Nenhum compromisso concluído."}
+            {etiquetaFilter
+              ? "Nenhum compromisso encontrado para os filtros selecionados."
+              : filter === "pendentes"
+                ? "Nenhum compromisso pendente."
+                : "Nenhum compromisso concluído."}
           </p>
         </section>
       )}
@@ -452,67 +573,30 @@ export function AgendaView() {
                 {isExpanded && (
                   <div className="space-y-4">
                     {weeks.map((week) => {
-                      const weekHeading = formatDateRange(
-                        week.weekStart,
-                        week.weekEnd,
-                      );
+                      const isWeekExpanded =
+                        weekOverrides[week.weekStart] ?? false;
+
                       return (
-                        <div key={week.weekStart} className="space-y-2.5">
-                          <p className="type-title-small px-1 text-on-surface-variant">
-                            {weekHeading}
-                          </p>
-
-                          <WeekSummary
-                            tasks={week.tasks}
-                            planProjections={week.projections}
-                          />
-
-                          <div className="space-y-3">
-                            {week.days.map(
-                              ({ date, items, hasUnfinishedOverdue }) => {
-                                const isToday = date === today;
-                                const isTomorrow = date === tomorrow;
-
-                                const dayHeading = isToday
-                                  ? "Hoje"
-                                  : isTomorrow
-                                    ? "Amanhã"
-                                    : formatLongBR(date);
-
-                                const shortDateLabel =
-                                  isToday || isTomorrow || hasUnfinishedOverdue
-                                    ? formatShortWeekdayDay(date)
-                                    : null;
-
-                                const headingDateClass = hasUnfinishedOverdue
-                                  ? "text-error"
-                                  : undefined;
-
-                                const isDayExpanded =
-                                  dayOverrides[date] ?? true;
-
-                                return (
-                                  <DayCard
-                                    key={date}
-                                    id={`agenda-day-${date}`}
-                                    title={dayHeading}
-                                    dateLabel={shortDateLabel}
-                                    tone={isToday ? "primary" : "default"}
-                                    headingDateClass={headingDateClass}
-                                    items={items}
-                                    expanded={isDayExpanded}
-                                    toggleKey={date}
-                                    onToggle={toggleDay}
-                                    onTaskToggle={toggle}
-                                    onTaskDelete={remove}
-                                    className="scroll-mt-20"
-                                    deferRender
-                                  />
-                                );
-                              },
-                            )}
-                          </div>
-                        </div>
+                        <WeekSection
+                          key={week.weekStart}
+                          id={`agenda-week-${week.weekStart}`}
+                          weekStart={week.weekStart}
+                          weekEnd={week.weekEnd}
+                          tasks={week.tasks}
+                          days={week.days}
+                          projections={week.projections}
+                          doneCount={week.doneCount}
+                          totalCount={week.totalCount}
+                          money={week.money}
+                          expanded={isWeekExpanded}
+                          onToggle={toggleWeek}
+                          dayOverrides={dayOverrides}
+                          onDayToggle={toggleDay}
+                          onTaskToggle={toggle}
+                          onTaskDelete={remove}
+                          today={today}
+                          tomorrow={tomorrow}
+                        />
                       );
                     })}
                   </div>

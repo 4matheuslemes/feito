@@ -22,6 +22,16 @@
   --md-surface-container-highest: #DBE5DD;
   --md-scrim: #000000;
 
+  /* Cores de etiquetas (container / conteúdo) */
+  --md-tag-verde-container: #BEEFBE;  --md-on-tag-verde-container: #002108;
+  --md-tag-azul-container: #D2E4FF;  --md-on-tag-azul-container: #001C37;
+  --md-tag-ciano-container: #A3EFF7;  --md-on-tag-ciano-container: #002022;
+  --md-tag-amarelo-container: #FFE17A;  --md-on-tag-amarelo-container: #231B00;
+  --md-tag-laranja-container: #FFDCC5;  --md-on-tag-laranja-container: #301400;
+  --md-tag-vermelho-container: #FFDAD6;  --md-on-tag-vermelho-container: #410002;
+  --md-tag-rosa-container: #FFD8EC;  --md-on-tag-rosa-container: #3B002D;
+  --md-tag-roxo-container: #E9DDFF;  --md-on-tag-roxo-container: #220B4E;
+
   /* Escala de cantos M3 (item 3) */
   --md-shape-xs: 4px;
   --md-shape-sm: 8px;
@@ -57,6 +67,16 @@
   --md-surface-container: #141B17;  --md-surface-container-high: #1A211D;
   --md-surface-container-highest: #1F2823;
   --md-scrim: #000000;
+
+  /* Cores de etiquetas (container / conteúdo) */
+  --md-tag-verde-container: #25502C;  --md-on-tag-verde-container: #BEEFBE;
+  --md-tag-azul-container: #0B497C;  --md-on-tag-azul-container: #D2E4FF;
+  --md-tag-ciano-container: #004F55;  --md-on-tag-ciano-container: #A3EFF7;
+  --md-tag-amarelo-container: #554500;  --md-on-tag-amarelo-container: #FFE17A;
+  --md-tag-laranja-container: #703700;  --md-on-tag-laranja-container: #FFDCC5;
+  --md-tag-vermelho-container: #7F2923;  --md-on-tag-vermelho-container: #FFDAD6;
+  --md-tag-rosa-container: #712E5C;  --md-on-tag-rosa-container: #FFD8EC;
+  --md-tag-roxo-container: #4E3B7C;  --md-on-tag-roxo-container: #E9DDFF;
 
   color-scheme: dark;
 }
@@ -398,4 +418,47 @@ input[type="date"].m3-date-input::-webkit-calendar-picker-indicator {
   .animate-fade-in {
     animation: none !important;
   }
+}
+
+/* Cores de etiquetas reutilizáveis (container + conteúdo) */
+.tag-verde {
+  background-color: var(--md-tag-verde-container);
+  color: var(--md-on-tag-verde-container);
+}
+.tag-azul {
+  background-color: var(--md-tag-azul-container);
+  color: var(--md-on-tag-azul-container);
+}
+.tag-ciano {
+  background-color: var(--md-tag-ciano-container);
+  color: var(--md-on-tag-ciano-container);
+}
+.tag-amarelo {
+  background-color: var(--md-tag-amarelo-container);
+  color: var(--md-on-tag-amarelo-container);
+}
+.tag-laranja {
+  background-color: var(--md-tag-laranja-container);
+  color: var(--md-on-tag-laranja-container);
+}
+.tag-vermelho {
+  background-color: var(--md-tag-vermelho-container);
+  color: var(--md-on-tag-vermelho-container);
+}
+.tag-rosa {
+  background-color: var(--md-tag-rosa-container);
+  color: var(--md-on-tag-rosa-container);
+}
+.tag-roxo {
+  background-color: var(--md-tag-roxo-container);
+  color: var(--md-on-tag-roxo-container);
+}
+
+/* Oculta barra de rolagem nativa na fila horizontal de chips */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

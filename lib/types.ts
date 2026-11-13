@@ -1,5 +1,23 @@
 export type TipoValor = "entrada" | "saida";
 
+export type CorEtiqueta =
+  | "verde"
+  | "azul"
+  | "ciano"
+  | "amarelo"
+  | "laranja"
+  | "vermelho"
+  | "rosa"
+  | "roxo";
+
+/** Linha da tabela public.etiquetas. */
+export type Etiqueta = {
+  id: string;
+  nome: string;
+  cor: CorEtiqueta;
+  icone: string;
+};
+
 /** Linha da tabela public.tarefas. */
 export type Task = {
   id: string;
@@ -10,6 +28,7 @@ export type Task = {
   serie_id: string | null;
   criado_em: string;
   plano_id: string | null;
+  etiqueta_id: string | null;
   /** Sempre positivo; o sentido vem de `tipo`. null quando o item não tem valor. */
   valor: number | null;
   tipo: TipoValor | null;

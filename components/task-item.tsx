@@ -5,6 +5,8 @@ import { DeleteSheet, type DeleteScope } from "@/components/delete-sheet";
 import { EditTaskSheet } from "@/components/edit-task-sheet";
 import { MoreVertIcon } from "@/components/icons";
 import { Money } from "@/components/privacy-provider";
+import { TagChip } from "@/components/tag-chip";
+import { useTasksState } from "@/components/tasks-provider";
 import { hasValue } from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
@@ -32,8 +34,13 @@ function TaskItemBase({
   onToggle,
   onDelete,
 }: Props) {
+  const { etiquetas } = useTasksState();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+
+  const etiqueta = task.etiqueta_id
+    ? etiquetas.find((e) => e.id === task.etiqueta_id)
+    : null;
 
   const showMoney = hasValue(task);
   const moneyClass =
@@ -109,6 +116,11 @@ function TaskItemBase({
         <p className={`type-body-large break-words ${titleClass}`}>
           {task.titulo}
         </p>
+        {etiqueta && (
+          <div className="mt-1">
+            <TagChip etiqueta={etiqueta} />
+          </div>
+        )}
         {meta && !overdueDate && (
           <p
             className={`type-body-small mt-0.5 tabular-nums ${secondaryTextClass}`}

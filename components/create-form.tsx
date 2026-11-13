@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AddIcon, CheckIcon, ExpandMoreIcon } from "@/components/icons";
+import { EtiquetaSelectField } from "@/components/etiqueta-select-field";
 import {
   PlanSelectField,
   ValueTypeSegmented,
@@ -36,6 +37,7 @@ type Draft = {
   valor: string;
   tipoValor: TipoValor;
   planoId: string;
+  etiquetaId: string;
 };
 
 type Phase = "input" | "preview";
@@ -58,6 +60,7 @@ function blankDraft(today: string): Draft {
     valor: "",
     tipoValor: "saida",
     planoId: "",
+    etiquetaId: "",
   };
 }
 
@@ -76,6 +79,7 @@ function fromInterpreted(item: InterpretedItem, today: string): Draft {
     valor: "",
     tipoValor: "saida",
     planoId: "",
+    etiquetaId: "",
   };
 }
 
@@ -180,7 +184,7 @@ export function CreateForm() {
 
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
-  const { plans } = useTasksState();
+  const { plans, etiquetas } = useTasksState();
   const { addMany, refetch } = useTasksActions();
   const { discreet } = usePrivacy();
 
@@ -270,6 +274,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
       valor: number | null;
       tipo: TipoValor | null;
       plano_id: string | null;
+      etiqueta_id: string | null;
     }[] = [];
     drafts.forEach((draft, index) => {
       const titulo = draft.titulo.trim();
@@ -279,6 +284,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
         parsedValor !== null && parsedValor > 0 ? parsedValor : null;
       const tipo: TipoValor | null = valor !== null ? draft.tipoValor : null;
       const plano_id = draft.planoId || null;
+      const etiqueta_id = draft.etiquetaId || null;
 
       if (draft.tipo === "unica") {
         rows.push({
@@ -289,6 +295,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           valor,
           tipo,
           plano_id,
+          etiqueta_id,
         });
         return;
       }
@@ -302,6 +309,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           valor,
           tipo,
           plano_id,
+          etiqueta_id,
         }),
       );
     });
@@ -575,6 +583,16 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                       updateDraft(draft.key, { planoId: next })
                     }
                     plans={plans}
+                    className="mt-3"
+                  />
+
+                  <EtiquetaSelectField
+                    id={`e-${draft.key}`}
+                    value={draft.etiquetaId}
+                    onChange={(next) =>
+                      updateDraft(draft.key, { etiquetaId: next })
+                    }
+                    etiquetas={etiquetas}
                     className="mt-3"
                   />
 

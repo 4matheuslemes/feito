@@ -11,7 +11,7 @@ import type { Task } from "@/lib/types";
  * As ações são otimistas e falam direto com o Supabase pelo navegador.
  */
 export function useTasks() {
-  const { tasks, plans, status, today } = useTasksState();
+  const { tasks, plans, etiquetas, status, today } = useTasksState();
   const {
     toggle,
     remove: removeItem,
@@ -20,6 +20,9 @@ export function useTasks() {
     addPlan,
     updatePlan,
     removePlan,
+    addEtiqueta,
+    updateEtiqueta,
+    removeEtiqueta,
     refetch,
   } = useTasksActions();
 
@@ -35,6 +38,7 @@ export function useTasks() {
     () => ({
       tasks,
       plans,
+      etiquetas,
       status,
       today,
       toggle,
@@ -43,8 +47,27 @@ export function useTasks() {
       addPlan,
       updatePlan,
       removePlan,
+      addEtiqueta,
+      updateEtiqueta,
+      removeEtiqueta,
       refetch,
     }),
-    [tasks, plans, status, today, toggle, remove, updateTask, addPlan, updatePlan, removePlan, refetch],
+    [
+      tasks,
+      plans,
+      etiquetas,
+      status,
+      today,
+      toggle,
+      remove,
+      updateTask,
+      addPlan,
+      updatePlan,
+      removePlan,
+      addEtiqueta,
+      updateEtiqueta,
+      removeEtiqueta,
+      refetch,
+    ],
   );
 }

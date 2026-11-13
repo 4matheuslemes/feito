@@ -2,9 +2,30 @@
 
 import { diffDaysISO, endOfWeekISO, startOfWeekISO } from "./dates";
 import { roundMoney } from "./money";
-import type { Plan, Task, TipoValor } from "./types";
+import type { CorEtiqueta, Etiqueta, Plan, Task, TipoValor } from "./types";
 
 /* ------------------------------- Mapeamento ------------------------------- */
+
+export const CORES_ETIQUETA: readonly CorEtiqueta[] = [
+  "verde",
+  "azul",
+  "ciano",
+  "amarelo",
+  "laranja",
+  "vermelho",
+  "rosa",
+  "roxo",
+];
+
+function toCorEtiqueta(value: unknown): CorEtiqueta {
+  if (
+    typeof value === "string" &&
+    (CORES_ETIQUETA as readonly string[]).includes(value)
+  ) {
+    return value as CorEtiqueta;
+  }
+  return "verde";
+}
 
 /** numeric pode chegar como string do PostgREST. */
 function toNumber(value: unknown): number | null {
@@ -33,6 +54,7 @@ export function mapTaskRow(row: Record<string, unknown>): Task {
     serie_id: toStringOrNull(row.serie_id),
     criado_em: String(row.criado_em ?? ""),
     plano_id: toStringOrNull(row.plano_id),
+    etiqueta_id: toStringOrNull(row.etiqueta_id),
     valor,
     tipo: valor === null ? null : toTipo(row.tipo),
   };
@@ -46,6 +68,16 @@ export function mapPlanRow(row: Record<string, unknown>): Plan {
     data_inicio: toStringOrNull(row.data_inicio),
     data_fim: toStringOrNull(row.data_fim),
     saldo_inicial: toNumber(row.saldo_inicial) ?? 0,
+  };
+}
+
+/** Converte uma linha de public.etiquetas em Etiqueta. */
+export function mapEtiquetaRow(row: Record<string, unknown>): Etiqueta {
+  return {
+    id: String(row.id),
+    nome: String(row.nome ?? ""),
+    cor: toCorEtiqueta(row.cor),
+    icone: typeof row.icone === "string" ? row.icone : "label",
   };
 }
 
