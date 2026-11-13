@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     return fail("Informe um texto de 1 a 500 caracteres.", 400);
   }
 
-  const { texto, hoje } = input.data;
+  const { texto, hoje, etiquetas } = input.data;
   const weekdayName = DAY_NAMES[parseISODate(hoje).getDay()];
 
   try {
@@ -44,19 +44,30 @@ export async function POST(request: Request) {
     // O loop agora possui o próprio bloco try/catch para garantir as 2 tentativas
     for (let attempt = 0; attempt < 2 && !items; attempt += 1) {
       try {
-        const output = await callGemini(texto, hoje, weekdayName);
+        const output = await callGemini(texto, hoje, weekdayName, etiquetas);
 
         // Limpa a formatação markdown (```json ... ```) caso a IA não obedeça o "SOMENTE JSON"
-        const cleanOutput = output.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+        const cleanOutput = output.replace(/```json\n?/gi, '').replace(/```\n?/g, '').trim();
 
-        items = parseInterpretation(cleanOutput, hoje);
+        let jsonStr = cleanOutput;
+        const firstBrace = cleanOutput.indexOf("{");
+        const lastBrace = cleanOutput.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+          jsonStr = cleanOutput.slice(firstBrace, lastBrace + 1);
+        }
+
+        items = parseInterpretation(jsonStr, hoje, etiquetas);
       } catch (err) {
+        if (err instanceof GeminiError && (err.kind === "auth" || err.kind === "rate")) {
+          throw err;
+        }
         lastError = err;
         console.warn(`[interpretar] Tentativa ${attempt + 1} falhou no parse do JSON. Retentando...`);
       }
     }
 
     if (!items) {
+      if (lastError instanceof GeminiError) throw lastError;
       // Se quebrou nas duas tentativas, logamos o erro real (o que causou a falha no parse)
       console.error(`[interpretar] Falha após 2 tentativas. Último erro:`, lastError);
       return fail("Não foi possível interpretar agora.", 502);

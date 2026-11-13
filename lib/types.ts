@@ -47,11 +47,21 @@ export type ItemKind = "unica" | "semanal";
 
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =
-  | { titulo: string; tipo: "unica"; data: string }
+  | {
+      titulo: string;
+      tipo: "unica";
+      data: string;
+      etiqueta?: string | null;
+      valor?: number | null;
+      fluxo?: TipoValor | null;
+    }
   | {
       titulo: string;
       tipo: "semanal";
       dias_da_semana: number[];
       data_inicio: string;
       data_fim: string;
+      etiqueta?: string | null;
+      valor?: number | null;
+      fluxo?: TipoValor | null;
     };

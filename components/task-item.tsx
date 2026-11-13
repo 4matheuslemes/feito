@@ -6,12 +6,14 @@ import { EditTaskSheet } from "@/components/edit-task-sheet";
 import { MoreVertIcon } from "@/components/icons";
 import { Money } from "@/components/privacy-provider";
 import { TagChip } from "@/components/tag-chip";
+import { TagIcon } from "@/components/tag-icons";
 import { useTasksState } from "@/components/tasks-provider";
 import { hasValue } from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
 type Props = {
   task: Task;
+  compact?: boolean;
   /** Data curta exibida à direita em body-small (itens atrasados, ex.: "ter 3"). */
   overdueDate?: string;
   /** Metadado opcional (compatibilidade com Agenda). */
@@ -26,6 +28,7 @@ type Props = {
 
 function TaskItemBase({
   task,
+  compact = false,
   overdueDate,
   meta,
   tone = "default",
@@ -113,15 +116,19 @@ function TaskItemBase({
       </button>
 
       <div className="min-w-0 flex-1 py-1 pl-1 pr-2">
-        <p className={`type-body-large break-words ${titleClass}`}>
+        <p
+          className={`type-body-large ${
+            compact ? "truncate" : "break-words"
+          } ${titleClass}`}
+        >
           {task.titulo}
         </p>
-        {etiqueta && (
+        {!compact && etiqueta && (
           <div className="mt-1">
             <TagChip etiqueta={etiqueta} />
           </div>
         )}
-        {meta && !overdueDate && (
+        {!compact && meta && !overdueDate && (
           <p
             className={`type-body-small mt-0.5 tabular-nums ${secondaryTextClass}`}
           >
@@ -130,7 +137,7 @@ function TaskItemBase({
         )}
       </div>
 
-      {overdueDate && (
+      {!compact && overdueDate && (
         <span
           className={`type-body-small shrink-0 pr-1 tabular-nums ${secondaryTextClass}`}
         >
@@ -138,9 +145,22 @@ function TaskItemBase({
         </span>
       )}
 
+      {compact && etiqueta && (
+        <span
+          className="shrink-0 pr-1.5"
+          style={{ color: `var(--md-on-tag-${etiqueta.cor}-container)` }}
+          aria-label={etiqueta.nome}
+          title={etiqueta.nome}
+        >
+          <TagIcon name={etiqueta.icone} size={16} />
+        </span>
+      )}
+
       {showMoney && (
         <span
-          className={`type-label-large shrink-0 whitespace-nowrap pr-1 tabular-nums ${moneyClass}`}
+          className={`${
+            compact ? "type-body-small" : "type-label-large"
+          } shrink-0 whitespace-nowrap pr-1 tabular-nums ${moneyClass}`}
         >
           <Money value={task.valor} tipo={task.tipo} />
         </span>

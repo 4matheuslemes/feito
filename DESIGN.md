@@ -163,3 +163,20 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Ícones suportados (20 ícones oficiais Material Symbols Rounded, 24px, peso 400):**
   `payments`, `savings`, `receipt_long`, `shopping_cart`, `home`, `bolt`, `water_drop`, `wifi`, `directions_car`, `local_gas_station`, `favorite`, `fitness_center`, `work`, `school`, `groups`, `child_care`, `pets`, `restaurant`, `flight`, `build` (com fallback para `label`).
 
+## 14. Agenda enxuta
+
+- **Foco e propósito:** A Agenda serve exclusivamente para localização rápida e conferência de compromissos ao longo do tempo (sem resumos financeiros nem contagens globais/mensais, que pertencem à Home e aos Planos).
+- **Cabeçalho:** Apenas o título "Agenda" em `headline-medium` e três botões de ícone de 48px alinhados à direita:
+  * "Ir para hoje" (`today`): abre a semana e o mês correspondentes e rola suavemente até o dia ou próxima semana com itens.
+  * "Expandir tudo" / "Recolher tudo" (`unfold_more` / `unfold_less`): alterna entre abrir todos os meses e semanas visíveis ou recolher todas as semanas.
+  * "Filtros" (`tune`): indicador visual de ponto de 8px em `primary` quando há filtros ativos, abrindo a folha modal de filtros.
+- **Filtros ativos:** Linha sob demanda exibida apenas quando há filtros ativos (status diferente de "Todos" ou etiqueta selecionada) com chips de 32px removíveis (`CloseIcon` de 16px).
+- **Folha modal de filtros (`components/agenda-filter-sheet.tsx`):** Botão segmentado para status (Todos | Pendentes | Concluídos), chips de seleção de etiquetas com quebra de linha e botão "Limpar filtros".
+- **Estrutura por semana (`components/agenda-week.tsx`):**
+  * Cada semana é um cartão único em `surface-container-low` (canto 16px).
+  * Cabeçalho de 56px: intervalo ("9 a 15 de novembro" em `title-small`, em `primary` na semana atual) e uma única indicação de status ("N pendentes" em `body-small` ou "Tudo feito" acompanhado de ícone de visto de 16px em `primary`).
+  * Semanas começam recolhidas por padrão (corpo `inert` e animação em 200ms).
+  * Corpo aberto: agrupa os itens por dia sem cartões aninhados, com subtítulo leve ("Segunda, 9" e badge "Hoje" em `primary-container`) e espaçamento de 16px.
+- **Item compacto (`TaskItem compact`):** Linha única contendo checkbox, título, ícone de 16px na cor da etiqueta (sem texto nem chip), valor monetário (se houver) em `body-small tabular-nums` e botão de opções.
+
+

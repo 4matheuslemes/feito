@@ -1,36 +1,111 @@
 import { z } from "zod";
 import { endOfNextMonthISO, isValidISODate } from "@/lib/dates";
-import type { InterpretedItem } from "@/lib/types";
+import type { InterpretedItem, TipoValor } from "@/lib/types";
 
 const isoDate = z.string().refine(isValidISODate, "Data inválida");
 
 export const interpretRequestSchema = z.object({
   texto: z.string().trim().min(1).max(500),
   hoje: isoDate,
+  etiquetas: z
+    .array(z.string().trim().min(1).max(40))
+    .max(30)
+    .nullish()
+    .transform((val) => val ?? []),
 });
 
 /** Formato bruto devolvido pela IA. Campos ausentes podem vir como null. */
-const rawItemSchema = z.object({
-  titulo: z.string().trim().min(1).max(200),
-  tipo: z.enum(["unica", "semanal"]),
-  data: isoDate.nullish(),
-  dias_da_semana: z.array(z.number().int().min(0).max(6)).nullish(),
-  data_inicio: isoDate.nullish(),
-  data_fim: isoDate.nullish(),
-});
+const rawItemSchema = z
+  .object({
+    titulo: z.string().trim().min(1).max(200),
+    tipo: z.enum(["unica", "semanal"]),
+    data: isoDate.nullish(),
+    dias_da_semana: z.array(z.number().int().min(0).max(6)).nullish(),
+    data_inicio: isoDate.nullish(),
+    data_fim: isoDate.nullish(),
+    etiqueta: z.unknown().nullish(),
+    valor: z.unknown().nullish(),
+    fluxo: z.unknown().nullish(),
+  })
+  .passthrough();
 
 export const rawResponseSchema = z.object({
   itens: z.array(rawItemSchema).min(1).max(20),
 });
 
+export function normalizeString(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function matchEtiqueta(
+  sugestao: unknown,
+  etiquetas: readonly string[],
+): string | null {
+  if (typeof sugestao !== "string") return null;
+  const target = normalizeString(sugestao);
+  if (!target) return null;
+  const found = etiquetas.find((e) => normalizeString(e) === target);
+  return found ?? null;
+}
+
+function parseModelValor(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  let num: number | null = null;
+  if (typeof v === "number") {
+    num = v;
+  } else if (typeof v === "string") {
+    const cleaned = v.replace(/[R$\s]/g, "").trim();
+    if (cleaned === "") return null;
+    if (cleaned.includes(",") && cleaned.includes(".")) {
+      num = Number(cleaned.replace(/\./g, "").replace(",", "."));
+    } else if (cleaned.includes(",")) {
+      num = Number(cleaned.replace(",", "."));
+    } else {
+      num = Number(cleaned);
+    }
+  }
+  if (num === null || !Number.isFinite(num)) return null;
+  if (num <= 0 || num >= 1_000_000_000) return null;
+  return Math.round(num * 100) / 100;
+}
+
+function normalizeFluxo(
+  fluxoRaw: unknown,
+  valor: number | null,
+): TipoValor | null {
+  if (valor === null) return null;
+  if (typeof fluxoRaw === "string") {
+    const normalized = normalizeString(fluxoRaw);
+    if (normalized === "entrada") return "entrada";
+    if (normalized === "saida") return "saida";
+  }
+  return "saida";
+}
+
 /** Normaliza um item bruto. Retorna null quando faltam campos obrigatórios. */
 function normalizeItem(
   raw: z.infer<typeof rawItemSchema>,
   today: string,
+  etiquetas: readonly string[] = [],
 ): InterpretedItem | null {
+  const matchedEtiqueta = matchEtiqueta(raw.etiqueta, etiquetas);
+  const validatedValor = parseModelValor(raw.valor);
+  const validatedFluxo = normalizeFluxo(raw.fluxo, validatedValor);
+
   if (raw.tipo === "unica") {
     if (!raw.data) return null;
-    return { titulo: raw.titulo, tipo: "unica", data: raw.data };
+    return {
+      titulo: raw.titulo,
+      tipo: "unica",
+      data: raw.data,
+      etiqueta: matchedEtiqueta,
+      valor: validatedValor,
+      fluxo: validatedFluxo,
+    };
   }
   const weekdays = [...new Set(raw.dias_da_semana ?? [])].sort((a, b) => a - b);
   if (weekdays.length === 0) return null;
@@ -43,6 +118,9 @@ function normalizeItem(
     dias_da_semana: weekdays,
     data_inicio: start,
     data_fim: end,
+    etiqueta: matchedEtiqueta,
+    valor: validatedValor,
+    fluxo: validatedFluxo,
   };
 }
 
@@ -50,6 +128,7 @@ function normalizeItem(
 export function parseInterpretation(
   text: string,
   today: string,
+  etiquetas: readonly string[] = [],
 ): InterpretedItem[] | null {
   let json: unknown;
   try {
@@ -61,7 +140,7 @@ export function parseInterpretation(
   if (!parsed.success) return null;
   const items: InterpretedItem[] = [];
   for (const raw of parsed.data.itens) {
-    const item = normalizeItem(raw, today);
+    const item = normalizeItem(raw, today, etiquetas);
     if (!item) return null;
     items.push(item);
   }

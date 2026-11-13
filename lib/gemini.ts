@@ -18,17 +18,30 @@ export class GeminiError extends Error {
   }
 }
 
-function buildSystemInstruction(today: string, weekdayName: string): string {
+function buildSystemInstruction(
+  today: string,
+  weekdayName: string,
+  etiquetas: readonly string[] = [],
+): string {
+  const etiquetasRule =
+    etiquetas.length > 0
+      ? `- Etiquetas disponíveis: [${etiquetas.map((e) => `"${e}"`).join(", ")}]. Escolha a etiqueta MAIS adequada estritamente entre esses nomes recebidos ou null. NUNCA invente nomes fora dessa lista.`
+      : "- Como nenhuma etiqueta foi informada, use null no campo 'etiqueta'.";
+
   return [
     `Você interpreta pedidos para um app de checklist pessoal. A data de hoje é ${today} (${weekdayName}).`,
     "Interprete o texto do usuário e responda SOMENTE JSON no formato exato abaixo, sem markdown ou explicações:",
-    '{ "itens": [ { "titulo": "string", "tipo": "unica" | "semanal", "data": "YYYY-MM-DD", "dias_da_semana": [0,1,2,3,4,5,6], "data_inicio": "YYYY-MM-DD", "data_fim": "YYYY-MM-DD" } ] }',
+    '{ "itens": [ { "titulo": "string", "tipo": "unica" | "semanal", "data": "YYYY-MM-DD", "dias_da_semana": [0,1,2,3,4,5,6], "data_inicio": "YYYY-MM-DD", "data_fim": "YYYY-MM-DD", "etiqueta": "string" | null, "valor": number | null, "fluxo": "entrada" | "saida" | null } ] }',
     "Regras:",
     "- Cada tarefa distinta vira um item no array. O título deve ser curto e em português.",
     "- Tarefa em data específica: tipo 'unica' com o campo 'data'.",
     "- Tarefa repetida: tipo 'semanal' com 'dias_da_semana', 'data_inicio' e 'data_fim'. Não crie as datas finais em si.",
     "- Dias da semana: 0 é domingo, 6 é sábado. Distribua bem se não especificado (ex: 3x na semana = [1, 3, 5]).",
     "- Se um item semanal não tiver data final, use o último dia do mês seguinte ao de hoje.",
+    etiquetasRule,
+    "- Extraia o valor em reais quando o texto trouxer um (aceite 'R$ 350', '350 reais', '1.400,50') como número decimal positivo (ex: 350 ou 1400.5) ou null se não houver valor. Não invente valores.",
+    "- 'fluxo': 'entrada' para receber, salário, entrada, recebimento, venda ou reembolso; e 'saida' nos demais casos com valor. Sem valor, use null em 'fluxo'.",
+    "- Em itens semanais, o valor se refere a cada ocorrência.",
     "- Saída DEVE ser um JSON válido contendo a raiz 'itens'."
   ].join("\n");
 }
@@ -37,6 +50,7 @@ export async function callGemini(
   text: string,
   today: string,
   weekdayName: string,
+  etiquetas: readonly string[] = [],
 ): Promise<string> {
   const apiKey = process.env.GROQ_API_KEY?.trim();
   const modelName = process.env.GROQ_MODEL?.trim() || "gpt-oss-20b";
@@ -56,7 +70,7 @@ export async function callGemini(
       body: JSON.stringify({
         model: modelName,
         messages: [
-          { role: "system", "content": buildSystemInstruction(today, weekdayName) },
+          { role: "system", "content": buildSystemInstruction(today, weekdayName, etiquetas) },
           { role: "user", "content": text }
         ],
         // response_format: { type: "json_object" }, // <-- COMENTE OU APAGUE ESTA LINHA

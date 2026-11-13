@@ -2,28 +2,29 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckIcon, ExpandMoreIcon, TaskAltIcon } from "@/components/icons";
-import { Money } from "@/components/privacy-provider";
+import {
+  AgendaFilterSheet,
+  type FilterKind,
+} from "@/components/agenda-filter-sheet";
+import { AgendaWeek, type DayGroup } from "@/components/agenda-week";
+import {
+  CloseIcon,
+  ExpandMoreIcon,
+  TaskAltIcon,
+  TodayIcon,
+  TuneIcon,
+  UnfoldLessIcon,
+  UnfoldMoreIcon,
+} from "@/components/icons";
 import { TagIcon } from "@/components/tag-icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
-import { WeekSection, type DayEntry } from "@/components/week-section";
 import {
   addDaysISO,
   endOfWeekISO,
   startOfWeekISO,
 } from "@/lib/dates";
-import {
-  buildLedger,
-  projectionsForRange,
-  sortPlansForDisplay,
-  summarizeTasks,
-  type MoneySummary,
-  type PlanProjection,
-} from "@/lib/plans";
 import type { Task } from "@/lib/types";
-
-type FilterKind = "todos" | "pendentes" | "concluidos";
 
 const MONTH_NAMES = [
   "Janeiro",
@@ -40,13 +41,6 @@ const MONTH_NAMES = [
   "Dezembro",
 ] as const;
 
-const FILTER_OPTIONS: { value: FilterKind; label: string }[] = [
-  { value: "todos", label: "Todos" },
-  { value: "pendentes", label: "Pendentes" },
-  { value: "concluidos", label: "Concluídos" },
-];
-
-/** Ex.: "Novembro de 2026" a partir de "2026-11". */
 function formatMonthHeading(monthKey: string): string {
   const [year, month] = monthKey.split("-");
   const monthIndex = Number(month) - 1;
@@ -56,43 +50,30 @@ function formatMonthHeading(monthKey: string): string {
 type WeekEntry = {
   weekStart: string;
   weekEnd: string;
-  tasks: Task[];
-  days: DayEntry[];
-  projections: PlanProjection[];
-  doneCount: number;
-  totalCount: number;
-  money: MoneySummary;
+  days: DayGroup[];
+  allTasks: Task[];
 };
 
 type MonthEntry = {
   monthKey: string;
-  doneCount: number;
-  totalCount: number;
-  money: MoneySummary;
   weeks: WeekEntry[];
 };
 
 export function AgendaView() {
-  // Tudo vem do store único (ordenado por data e título); a Agenda só filtra e agrupa.
-  const { tasks, plans, etiquetas, status, today, toggle, remove, refetch } =
+  const { tasks, etiquetas, status, today, toggle, remove, refetch } =
     useTasks();
-  const [filter, setFilter] = useState<FilterKind>("todos");
+
+  const [statusFilter, setStatusFilter] = useState<FilterKind>("todos");
   const [etiquetaFilter, setEtiquetaFilter] = useState<string | null>(null);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
     {},
   );
   const [weekOverrides, setWeekOverrides] = useState<Record<string, boolean>>(
     {},
   );
-  const [dayOverrides, setDayOverrides] = useState<Record<string, boolean>>({});
   const didInitialScroll = useRef(false);
-
-  const toggleDay = useCallback((date: string) => {
-    setDayOverrides((prev) => ({
-      ...prev,
-      [date]: !(prev[date] ?? true),
-    }));
-  }, []);
 
   const toggleWeek = useCallback((weekStart: string) => {
     setWeekOverrides((prev) => ({
@@ -101,66 +82,24 @@ export function AgendaView() {
     }));
   }, []);
 
-  // Contagens globais do cabeçalho
-  const { totalCount, pendingCount } = useMemo(() => {
-    const total = tasks.length;
-    const pending = tasks.filter((task) => !task.feito).length;
-    return { totalCount: total, pendingCount: pending };
-  }, [tasks]);
+  const hasActiveFilters =
+    statusFilter !== "todos" || etiquetaFilter !== null;
 
-  // Agrupamento por mês -> semana (segunda a domingo) -> dia, respeitando o filtro ativo
-  const { months, anchorDate } = useMemo(() => {
-    const sortedPlans = today ? sortPlansForDisplay(plans, today) : plans;
-    const ledger = buildLedger(sortedPlans, tasks);
+  const selectedEtiqueta = useMemo(() => {
+    if (!etiquetaFilter) return null;
+    return etiquetas.find((e) => e.id === etiquetaFilter) ?? null;
+  }, [etiquetas, etiquetaFilter]);
 
-    const allTasksByMonth = new Map<string, Task[]>();
-    const totalByMonth = new Map<string, { done: number; total: number }>();
-    const allTasksByMonthWeek = new Map<string, Task[]>();
-    const totalByMonthWeek = new Map<string, { done: number; total: number }>();
-    const totalByDay = new Map<
-      string,
-      { done: number; total: number; hasUnfinishedOverdue: boolean }
-    >();
+  const handleClearFilters = useCallback(() => {
+    setStatusFilter("todos");
+    setEtiquetaFilter(null);
+  }, []);
 
-    for (const task of tasks) {
-      const monthKey = task.data.slice(0, 7);
-      const mList = allTasksByMonth.get(monthKey);
-      if (mList) mList.push(task);
-      else allTasksByMonth.set(monthKey, [task]);
-
-      const mStat = totalByMonth.get(monthKey) ?? { done: 0, total: 0 };
-      mStat.total += 1;
-      if (task.feito) mStat.done += 1;
-      totalByMonth.set(monthKey, mStat);
-
-      const weekStart = startOfWeekISO(task.data);
-      const mwKey = `${monthKey}:${weekStart}`;
-      const mwList = allTasksByMonthWeek.get(mwKey);
-      if (mwList) mwList.push(task);
-      else allTasksByMonthWeek.set(mwKey, [task]);
-
-      const mwStat = totalByMonthWeek.get(mwKey) ?? { done: 0, total: 0 };
-      mwStat.total += 1;
-      if (task.feito) mwStat.done += 1;
-      totalByMonthWeek.set(mwKey, mwStat);
-
-      const dStat = totalByDay.get(task.data) ?? {
-        done: 0,
-        total: 0,
-        hasUnfinishedOverdue: false,
-      };
-      dStat.total += 1;
-      if (task.feito) {
-        dStat.done += 1;
-      } else if (today && task.data < today) {
-        dStat.hasUnfinishedOverdue = true;
-      }
-      totalByDay.set(task.data, dStat);
-    }
-
+  // Agrupamento por mês -> semana (segunda a domingo) -> dia
+  const { months, visibleDates } = useMemo(() => {
     const filteredTasks = tasks.filter((task) => {
-      if (filter === "pendentes" && task.feito) return false;
-      if (filter === "concluidos" && !task.feito) return false;
+      if (statusFilter === "pendentes" && task.feito) return false;
+      if (statusFilter === "concluidos" && !task.feito) return false;
       if (etiquetaFilter !== null && task.etiqueta_id !== etiquetaFilter) {
         return false;
       }
@@ -180,83 +119,51 @@ export function AgendaView() {
       dayMap.set(task.data, list);
     }
 
-    const visibleDates: string[] = [];
+    const datesList: string[] = [];
     const resultMonths: MonthEntry[] = [...monthGroups.entries()].map(
       ([monthKey, dayMap]) => {
-        const mStat = totalByMonth.get(monthKey) ?? { done: 0, total: 0 };
-        const monthMoney = summarizeTasks(allTasksByMonth.get(monthKey) ?? []);
-
         const weeksMap = new Map<string, WeekEntry>();
-        for (const [date, items] of dayMap.entries()) {
-          visibleDates.push(date);
-          const dStat = totalByDay.get(date) ?? {
-            done: 0,
-            total: items.length,
-            hasUnfinishedOverdue: false,
-          };
-          const dayEntry: DayEntry = {
-            date,
-            items,
-            doneCount: dStat.done,
-            totalCount: dStat.total,
-            hasUnfinishedOverdue: dStat.hasUnfinishedOverdue,
-          };
 
+        for (const [date, items] of dayMap.entries()) {
+          datesList.push(date);
           const weekStart = startOfWeekISO(date);
           let week = weeksMap.get(weekStart);
           if (!week) {
-            const mwKey = `${monthKey}:${weekStart}`;
-            const mwStat = totalByMonthWeek.get(mwKey) ?? { done: 0, total: 0 };
-            const weekMoney = summarizeTasks(
-              allTasksByMonthWeek.get(mwKey) ?? [],
-            );
-
             week = {
               weekStart,
               weekEnd: endOfWeekISO(date),
-              tasks: [],
               days: [],
-              projections: [],
-              doneCount: mwStat.done,
-              totalCount: mwStat.total,
-              money: weekMoney,
+              allTasks: [],
             };
             weeksMap.set(weekStart, week);
           }
-          week.tasks.push(...items);
-          week.days.push(dayEntry);
+          week.allTasks.push(...items);
+          week.days.push({ date, items });
         }
 
-        const weeks = [...weeksMap.values()].map((week) => ({
-          ...week,
-          projections: projectionsForRange(
-            sortedPlans,
-            ledger,
-            week.tasks,
-            week.weekEnd,
-          ),
-        }));
+        // Ordena dias de cada semana cronologicamente
+        for (const week of weeksMap.values()) {
+          week.days.sort((a, b) => a.date.localeCompare(b.date));
+        }
+
+        // Ordena semanas cronologicamente
+        const weeks = [...weeksMap.values()].sort((a, b) =>
+          a.weekStart.localeCompare(b.weekStart),
+        );
 
         return {
           monthKey,
-          doneCount: mStat.done,
-          totalCount: mStat.total,
-          money: monthMoney,
           weeks,
         };
       },
     );
 
-    let targetDate: string | null = null;
-    if (today && visibleDates.length > 0) {
-      targetDate =
-        visibleDates.find((d) => d >= today) ??
-        visibleDates[visibleDates.length - 1] ??
-        null;
-    }
+    // Ordena meses cronologicamente
+    resultMonths.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+    datesList.sort();
 
-    return { months: resultMonths, anchorDate: targetDate };
-  }, [tasks, plans, filter, etiquetaFilter, today]);
+    return { months: resultMonths, visibleDates: datesList };
+  }, [tasks, statusFilter, etiquetaFilter]);
 
   const allVisibleWeekKeys = useMemo(() => {
     return months.flatMap((m) => m.weeks.map((w) => w.weekStart));
@@ -293,46 +200,58 @@ export function AgendaView() {
     }
   }, [allWeeksOpen, allVisibleWeekKeys, months]);
 
-  const scrollToDate = useCallback(
-    (targetDate: string | null) => {
-      if (!targetDate) return;
-      const monthKey = targetDate.slice(0, 7);
-      const weekStart = startOfWeekISO(targetDate);
-      const currentMonthKey = today ? today.slice(0, 7) : "";
-      const isExpanded =
-        monthOverrides[monthKey] ?? monthKey >= currentMonthKey;
+  const currentWeekStart = today ? startOfWeekISO(today) : null;
+  const currentMonthKey = today ? today.slice(0, 7) : "";
+  const tomorrow = today ? addDaysISO(today, 1) : undefined;
 
-      if (!isExpanded) {
-        setMonthOverrides((prev) => ({ ...prev, [monthKey]: true }));
-      }
-
-      setWeekOverrides((prev) => ({ ...prev, [weekStart]: true }));
-      setDayOverrides((prev) => ({ ...prev, [targetDate]: true }));
-
-      requestAnimationFrame(() => {
-        const weekEl = document.getElementById(`agenda-week-${weekStart}`);
-        weekEl?.scrollIntoView({ behavior: "instant", block: "start" });
-        requestAnimationFrame(() => {
-          const dayEl = document.getElementById(`agenda-day-${targetDate}`);
-          dayEl?.scrollIntoView({ behavior: "instant", block: "start" });
-        });
-      });
-    },
-    [monthOverrides, today],
-  );
-
-  // Ao abrir a Agenda, rola até o cabeçalho da semana de hoje e abre essa semana, depois rola até o dia
+  // Rolagem inicial até a semana atual (recolhida)
   useEffect(() => {
     if (status !== "ready" || !today || didInitialScroll.current) return;
     didInitialScroll.current = true;
-    if (!anchorDate) return;
-    requestAnimationFrame(() => {
-      scrollToDate(anchorDate);
-    });
-  }, [status, today, anchorDate, scrollToDate]);
+    if (!currentWeekStart) return;
 
-  // Esqueleto só na primeiríssima abertura (sem cópia local).
-  if (status === "loading" || !today) return <TaskListSkeleton />;
+    requestAnimationFrame(() => {
+      const targetWeek =
+        allVisibleWeekKeys.find((w) => w >= currentWeekStart) ??
+        allVisibleWeekKeys[0];
+      if (targetWeek) {
+        const weekEl = document.getElementById(`agenda-week-${targetWeek}`);
+        weekEl?.scrollIntoView({ behavior: "instant", block: "start" });
+      }
+    });
+  }, [status, today, currentWeekStart, allVisibleWeekKeys]);
+
+  // Ação ao clicar em "Ir para hoje": abre a semana e rola até o dia ou próxima semana com itens
+  const handleGoToToday = useCallback(() => {
+    if (!today) return;
+    const targetDate =
+      visibleDates.find((d) => d === today) ??
+      visibleDates.find((d) => d > today) ??
+      visibleDates[visibleDates.length - 1] ??
+      null;
+
+    if (!targetDate) return;
+
+    const monthKey = targetDate.slice(0, 7);
+    const weekStart = startOfWeekISO(targetDate);
+
+    setMonthOverrides((prev) => ({ ...prev, [monthKey]: true }));
+    setWeekOverrides((prev) => ({ ...prev, [weekStart]: true }));
+
+    requestAnimationFrame(() => {
+      const dayEl = document.getElementById(`agenda-day-${targetDate}`);
+      if (dayEl) {
+        dayEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        const weekEl = document.getElementById(`agenda-week-${weekStart}`);
+        weekEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }, [today, visibleDates]);
+
+  if (status === "loading" || !today) {
+    return <TaskListSkeleton />;
+  }
 
   if (status === "error") {
     return (
@@ -352,130 +271,99 @@ export function AgendaView() {
     );
   }
 
-  const tomorrow = addDaysISO(today, 1);
-  const currentMonthKey = today.slice(0, 7);
-
-  function toggleMonth(monthKey: string, currentlyExpanded: boolean) {
-    setMonthOverrides((prev) => ({
-      ...prev,
-      [monthKey]: !currentlyExpanded,
-    }));
-  }
-
   return (
-    <div className="space-y-3">
-      {/* Cabeçalho da página igual ao da Home + botão tonal "Hoje" */}
-      <header className="flex items-start justify-between gap-3 pb-1">
-        <div>
-          <h1 className="type-headline-medium text-on-surface">Agenda</h1>
-          <p className="type-body-medium mt-0.5 text-on-surface-variant tabular-nums">
-            {totalCount} {totalCount === 1 ? "compromisso" : "compromissos"},{" "}
-            {pendingCount} {pendingCount === 1 ? "pendente" : "pendentes"}
-          </p>
-        </div>
+    <div className="space-y-3 pb-24">
+      {/* 1) Cabeçalho da página: apenas título e três botões de ícone de 48px */}
+      <header className="flex items-center justify-between pb-1">
+        <h1 className="type-headline-medium text-on-surface">Agenda</h1>
 
         {tasks.length > 0 && (
-          <div className="flex items-center gap-1">
+          <div className="-mr-2 flex items-center">
+            {/* Botão 1: Ir para hoje */}
             <button
               type="button"
-              onClick={() => scrollToDate(anchorDate)}
-              className="flex min-h-12 shrink-0 items-center justify-center py-1"
+              aria-label="Ir para hoje"
+              onClick={handleGoToToday}
+              className="state-layer flex size-12 items-center justify-center rounded-full text-on-surface-variant"
             >
-              <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
-                Hoje
-              </span>
+              <TodayIcon size={24} />
             </button>
+
+            {/* Botão 2: Expandir tudo / Recolher tudo */}
             {allVisibleWeekKeys.length > 0 && (
               <button
                 type="button"
+                aria-label={allWeeksOpen ? "Recolher tudo" : "Expandir tudo"}
                 onClick={toggleAll}
-                className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
+                className="state-layer flex size-12 items-center justify-center rounded-full text-on-surface-variant"
               >
-                {allWeeksOpen ? "Recolher tudo" : "Expandir tudo"}
+                {allWeeksOpen ? (
+                  <UnfoldLessIcon size={24} />
+                ) : (
+                  <UnfoldMoreIcon size={24} />
+                )}
               </button>
             )}
+
+            {/* Botão 3: Filtros */}
+            <button
+              type="button"
+              aria-label="Filtros"
+              aria-haspopup="dialog"
+              onClick={() => setFilterSheetOpen(true)}
+              className="state-layer relative flex size-12 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <TuneIcon size={24} />
+              {hasActiveFilters && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2.5 right-2.5 size-2 rounded-full bg-primary"
+                />
+              )}
+            </button>
           </div>
         )}
       </header>
 
-      {/* Filtro segmentado de 3 opções: Todos | Pendentes | Concluídos */}
-      {tasks.length > 0 && (
-        <div className="py-1" role="group" aria-label="Filtrar compromissos">
-          <div className="grid h-10 grid-cols-3 overflow-hidden rounded-full border border-outline">
-            {FILTER_OPTIONS.map((option) => {
-              const active = filter === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilter(option.value)}
-                  className={`state-layer type-label-large flex h-10 items-center justify-center gap-1.5 border-r border-outline px-2 last:border-r-0 ${
-                    active
-                      ? "bg-secondary-container text-on-secondary-container"
-                      : "bg-transparent text-on-surface"
-                  }`}
-                >
-                  {active && <CheckIcon size={18} className="shrink-0" />}
-                  <span className="truncate">{option.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Filter chips horizontais de etiquetas */}
-      {tasks.length > 0 && etiquetas.length > 0 && (
+      {/* 2) Filtros ativos: linha com chips pequenos removíveis */}
+      {hasActiveFilters && (
         <div
-          role="group"
-          aria-label="Filtrar por etiqueta"
-          className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 py-1"
+          role="region"
+          aria-label="Filtros ativos"
+          className="flex flex-wrap items-center gap-2 pt-1 pb-2"
         >
-          <button
-            type="button"
-            aria-pressed={etiquetaFilter === null}
-            onClick={() => setEtiquetaFilter(null)}
-            className={`state-layer type-label-medium flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
-              etiquetaFilter === null
-                ? "bg-secondary-container text-on-secondary-container"
-                : "border border-outline text-on-surface hover:bg-surface-container"
-            }`}
-          >
-            {etiquetaFilter === null && (
-              <CheckIcon size={18} className="shrink-0" />
-            )}
-            <span>Todas</span>
-          </button>
+          {statusFilter !== "todos" && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter("todos")}
+              aria-label={`Remover filtro de status ${
+                statusFilter === "pendentes" ? "Pendentes" : "Concluídos"
+              }`}
+              className="state-layer type-label-medium inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary-container px-3 text-on-secondary-container transition-colors"
+            >
+              <span>
+                {statusFilter === "pendentes" ? "Pendentes" : "Concluídos"}
+              </span>
+              <CloseIcon size={16} className="shrink-0" />
+            </button>
+          )}
 
-          {etiquetas.map((etiqueta) => {
-            const active = etiquetaFilter === etiqueta.id;
-            return (
-              <button
-                key={etiqueta.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() =>
-                  setEtiquetaFilter((curr) =>
-                    curr === etiqueta.id ? null : etiqueta.id,
-                  )
-                }
-                className={`state-layer type-label-medium flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 transition-colors ${
-                  active
-                    ? "bg-secondary-container text-on-secondary-container"
-                    : "border border-outline text-on-surface hover:bg-surface-container"
-                }`}
-              >
-                {active && <CheckIcon size={18} className="shrink-0" />}
-                <TagIcon
-                  name={etiqueta.icone}
-                  size={18}
-                  className="shrink-0"
-                />
-                <span className="truncate">{etiqueta.nome}</span>
-              </button>
-            );
-          })}
+          {selectedEtiqueta && (
+            <button
+              type="button"
+              onClick={() => setEtiquetaFilter(null)}
+              aria-label={`Remover filtro da etiqueta ${selectedEtiqueta.nome}`}
+              className="state-layer type-label-medium inline-flex h-8 items-center gap-1.5 rounded-lg bg-secondary-container px-3 text-on-secondary-container transition-colors"
+            >
+              <TagIcon
+                name={selectedEtiqueta.icone}
+                size={16}
+                className="shrink-0"
+              />
+              <span>{selectedEtiqueta.nome}</span>
+              <CloseIcon size={16} className="shrink-0" />
+            </button>
+          )}
         </div>
       )}
 
@@ -504,108 +392,87 @@ export function AgendaView() {
       {tasks.length > 0 && months.length === 0 && (
         <section className="rounded-lg bg-surface-container-low p-6 text-center">
           <p className="type-body-medium text-on-surface-variant">
-            {etiquetaFilter
-              ? "Nenhum compromisso encontrado para os filtros selecionados."
-              : filter === "pendentes"
-                ? "Nenhum compromisso pendente."
-                : "Nenhum compromisso concluído."}
+            Nenhum compromisso encontrado para os filtros selecionados.
           </p>
+          <button
+            type="button"
+            onClick={handleClearFilters}
+            className="state-layer type-label-medium mt-3 inline-flex h-8 items-center justify-center rounded-lg border border-outline px-4 text-on-surface hover:bg-surface-container"
+          >
+            Limpar filtros
+          </button>
         </section>
       )}
 
-      {/* Seções por mês */}
+      {/* 4) Seções por mês: apenas título com chevron, tocável */}
       <div className="space-y-4">
-        {months.map(
-          ({
-            monthKey,
-            doneCount,
-            totalCount: monthTotal,
-            money,
-            weeks,
-          }) => {
-            const isExpanded =
-              monthOverrides[monthKey] ?? monthKey >= currentMonthKey;
-            const monthTitle = formatMonthHeading(monthKey);
+        {months.map(({ monthKey, weeks }) => {
+          const isMonthExpanded =
+            monthOverrides[monthKey] ??
+            (currentMonthKey ? monthKey >= currentMonthKey : true);
+          const monthTitle = formatMonthHeading(monthKey);
+          const contentId = `month-content-${monthKey}`;
 
-            return (
-              <section
-                key={monthKey}
-                aria-label={monthTitle}
-                className="space-y-2"
+          return (
+            <section key={monthKey} className="space-y-3">
+              <button
+                type="button"
+                aria-expanded={isMonthExpanded}
+                aria-controls={contentId}
+                onClick={() =>
+                  setMonthOverrides((prev) => ({
+                    ...prev,
+                    [monthKey]: !isMonthExpanded,
+                  }))
+                }
+                className="state-layer flex min-h-12 w-full items-center justify-between py-1 text-left"
               >
-                <button
-                  type="button"
-                  aria-expanded={isExpanded}
-                  onClick={() => toggleMonth(monthKey, isExpanded)}
-                  className="state-layer flex min-h-12 w-full flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-on-surface"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <span className="type-title-medium">{monthTitle}</span>
-                    <ExpandMoreIcon
-                      size={20}
-                      className={`text-on-surface-variant transition-transform duration-200 ${
-                        isExpanded ? "rotate-180" : ""
-                      }`}
+                <h2 className="type-title-medium text-on-surface">
+                  {monthTitle}
+                </h2>
+                <ExpandMoreIcon
+                  size={24}
+                  className={`shrink-0 text-on-surface-variant transition-transform duration-200 motion-reduce:transition-none ${
+                    isMonthExpanded ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isMonthExpanded && (
+                <div id={contentId} className="space-y-3">
+                  {weeks.map((week) => (
+                    <AgendaWeek
+                      key={week.weekStart}
+                      id={`agenda-week-${week.weekStart}`}
+                      weekStart={week.weekStart}
+                      weekEnd={week.weekEnd}
+                      days={week.days}
+                      allTasks={week.allTasks}
+                      expanded={weekOverrides[week.weekStart] ?? false}
+                      onToggle={toggleWeek}
+                      onTaskToggle={toggle}
+                      onTaskDelete={remove}
+                      today={today}
+                      tomorrow={tomorrow}
                     />
-                  </span>
-
-                  <span className="type-body-small flex flex-wrap items-center gap-x-3 gap-y-0.5 text-on-surface-variant tabular-nums">
-                    {money.comValor > 0 && (
-                      <>
-                        {money.entradas > 0 && (
-                          <span className="text-primary">
-                            <Money value={money.entradas} signed />
-                          </span>
-                        )}
-                        {money.saidas > 0 && (
-                          <span className="text-on-surface-variant">
-                            <Money value={-money.saidas} />
-                          </span>
-                        )}
-                      </>
-                    )}
-                    <span>
-                      {doneCount} de {monthTotal}
-                    </span>
-                  </span>
-                </button>
-
-                {isExpanded && (
-                  <div className="space-y-4">
-                    {weeks.map((week) => {
-                      const isWeekExpanded =
-                        weekOverrides[week.weekStart] ?? false;
-
-                      return (
-                        <WeekSection
-                          key={week.weekStart}
-                          id={`agenda-week-${week.weekStart}`}
-                          weekStart={week.weekStart}
-                          weekEnd={week.weekEnd}
-                          tasks={week.tasks}
-                          days={week.days}
-                          projections={week.projections}
-                          doneCount={week.doneCount}
-                          totalCount={week.totalCount}
-                          money={week.money}
-                          expanded={isWeekExpanded}
-                          onToggle={toggleWeek}
-                          dayOverrides={dayOverrides}
-                          onDayToggle={toggleDay}
-                          onTaskToggle={toggle}
-                          onTaskDelete={remove}
-                          today={today}
-                          tomorrow={tomorrow}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          },
-        )}
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
+
+      {/* 3) Folha de filtros modal */}
+      <AgendaFilterSheet
+        isOpen={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        etiquetaFilter={etiquetaFilter}
+        onEtiquetaFilterChange={setEtiquetaFilter}
+        onClearFilters={handleClearFilters}
+      />
     </div>
   );
 }

@@ -38,6 +38,9 @@ type Draft = {
   tipoValor: TipoValor;
   planoId: string;
   etiquetaId: string;
+  aiSuggestedEtiqueta?: boolean;
+  aiSuggestedValor?: boolean;
+  aiSuggestedTipoValor?: boolean;
 };
 
 type Phase = "input" | "preview";
@@ -46,6 +49,29 @@ const GENERIC_ERROR = "Não foi possível interpretar agora.";
 
 function newKey(): string {
   return crypto.randomUUID();
+}
+
+function normalizeString(str: string): string {
+  return str
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function formatSuggestedMoney(valor: number | null | undefined): string {
+  if (
+    valor === null ||
+    valor === undefined ||
+    !Number.isFinite(valor) ||
+    valor <= 0
+  ) {
+    return "";
+  }
+  return valor.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 function blankDraft(today: string): Draft {
@@ -61,12 +87,55 @@ function blankDraft(today: string): Draft {
     tipoValor: "saida",
     planoId: "",
     etiquetaId: "",
+    aiSuggestedEtiqueta: false,
+    aiSuggestedValor: false,
+    aiSuggestedTipoValor: false,
   };
 }
 
-function fromInterpreted(item: InterpretedItem, today: string): Draft {
+function fromInterpreted(
+  item: InterpretedItem,
+  today: string,
+  etiquetas: readonly import("@/lib/types").Etiqueta[],
+): Draft {
+  let matchedEtiquetaId = "";
+  if (item.etiqueta) {
+    const target = normalizeString(item.etiqueta);
+    const found = etiquetas.find((e) => normalizeString(e.nome) === target);
+    if (found) {
+      matchedEtiquetaId = found.id;
+    }
+  }
+
+  const hasValor =
+    typeof item.valor === "number" &&
+    Number.isFinite(item.valor) &&
+    item.valor > 0;
+  const valorStr = hasValor ? formatSuggestedMoney(item.valor) : "";
+  const tipoValor: TipoValor = item.fluxo ?? "saida";
+
+  const aiSuggestedEtiqueta = Boolean(matchedEtiquetaId);
+  const aiSuggestedValor = hasValor;
+  const aiSuggestedTipoValor =
+    hasValor && item.fluxo !== null && item.fluxo !== undefined;
+
   if (item.tipo === "unica") {
-    return { ...blankDraft(today), titulo: item.titulo, data: item.data };
+    return {
+      key: newKey(),
+      titulo: item.titulo,
+      tipo: "unica",
+      data: item.data,
+      dias: [],
+      inicio: today,
+      fim: "",
+      valor: valorStr,
+      tipoValor,
+      planoId: "",
+      etiquetaId: matchedEtiquetaId,
+      aiSuggestedEtiqueta,
+      aiSuggestedValor,
+      aiSuggestedTipoValor,
+    };
   }
   return {
     key: newKey(),
@@ -76,10 +145,13 @@ function fromInterpreted(item: InterpretedItem, today: string): Draft {
     dias: item.dias_da_semana,
     inicio: item.data_inicio,
     fim: item.data_fim,
-    valor: "",
-    tipoValor: "saida",
+    valor: valorStr,
+    tipoValor,
     planoId: "",
-    etiquetaId: "",
+    etiquetaId: matchedEtiquetaId,
+    aiSuggestedEtiqueta,
+    aiSuggestedValor,
+    aiSuggestedTipoValor,
   };
 }
 
@@ -240,16 +312,21 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     setAiError(null);
     setSaveError(null);
     try {
+      const etiquetaNames = etiquetas.map((e) => e.nome);
       const response = await fetch("/api/interpretar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: trimmed, hoje: todayISO() }),
+        body: JSON.stringify({
+          texto: trimmed,
+          hoje: todayISO(),
+          etiquetas: etiquetaNames,
+        }),
       });
       const data: unknown = await response.json().catch(() => null);
       const items = (data as { itens?: InterpretedItem[] } | null)?.itens;
       if (response.ok && Array.isArray(items) && items.length > 0) {
         const today = todayISO();
-        setDrafts(items.map((item) => fromInterpreted(item, today)));
+        setDrafts(items.map((item) => fromInterpreted(item, today, etiquetas)));
         setPhase("preview");
       } else {
         const message = (data as { error?: string } | null)?.error;
@@ -554,26 +631,43 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     placeholder="0,00"
                     value={draft.valor}
                     supportingText={
-                      discreet ? "Valores escondidos na tela" : undefined
+                      draft.aiSuggestedValor
+                        ? "Sugerido pela IA"
+                        : discreet
+                          ? "Valores escondidos na tela"
+                          : undefined
                     }
                     error={
                       draft.valor.trim() !== "" &&
                       (parseMoney(draft.valor) ?? 0) <= 0
                     }
                     onChange={(event) =>
-                      updateDraft(draft.key, { valor: event.target.value })
+                      updateDraft(draft.key, {
+                        valor: event.target.value,
+                        aiSuggestedValor: false,
+                      })
                     }
                     className="mt-3"
                   />
 
                   {draft.valor.trim() !== "" && (
-                    <ValueTypeSegmented
-                      value={draft.tipoValor}
-                      onChange={(next) =>
-                        updateDraft(draft.key, { tipoValor: next })
-                      }
-                      className="mt-2"
-                    />
+                    <div>
+                      <ValueTypeSegmented
+                        value={draft.tipoValor}
+                        onChange={(next) =>
+                          updateDraft(draft.key, {
+                            tipoValor: next,
+                            aiSuggestedTipoValor: false,
+                          })
+                        }
+                        className="mt-2"
+                      />
+                      {draft.aiSuggestedTipoValor && (
+                        <p className="type-body-small mt-0.5 px-4 text-on-surface-variant">
+                          Sugerido pela IA
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   <PlanSelectField
@@ -586,15 +680,24 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     className="mt-3"
                   />
 
-                  <EtiquetaSelectField
-                    id={`e-${draft.key}`}
-                    value={draft.etiquetaId}
-                    onChange={(next) =>
-                      updateDraft(draft.key, { etiquetaId: next })
-                    }
-                    etiquetas={etiquetas}
-                    className="mt-3"
-                  />
+                  <div className="mt-3">
+                    <EtiquetaSelectField
+                      id={`e-${draft.key}`}
+                      value={draft.etiquetaId}
+                      onChange={(next) =>
+                        updateDraft(draft.key, {
+                          etiquetaId: next,
+                          aiSuggestedEtiqueta: false,
+                        })
+                      }
+                      etiquetas={etiquetas}
+                    />
+                    {draft.aiSuggestedEtiqueta && (
+                      <p className="type-body-small mt-1 px-4 text-on-surface-variant">
+                        Sugerido pela IA
+                      </p>
+                    )}
+                  </div>
 
                   {error ? (
                     <p className="type-body-small mt-3 text-error">{error}</p>
