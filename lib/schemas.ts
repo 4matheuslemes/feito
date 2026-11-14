@@ -18,9 +18,10 @@ export const interpretRequestSchema = z.object({
 const rawItemSchema = z
   .object({
     titulo: z.string().trim().min(1).max(200),
-    tipo: z.enum(["unica", "semanal"]),
+    tipo: z.enum(["unica", "semanal", "habito"]),
     data: isoDate.nullish(),
     dias_da_semana: z.array(z.number().int().min(0).max(6)).nullish(),
+    meta_semanal: z.unknown().nullish(),
     data_inicio: isoDate.nullish(),
     data_fim: isoDate.nullish(),
     etiqueta: z.unknown().nullish(),
@@ -86,6 +87,21 @@ function normalizeFluxo(
   return "saida";
 }
 
+function parseMetaSemanal(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const num =
+    typeof v === "number"
+      ? v
+      : typeof v === "string"
+        ? Number(v.trim())
+        : NaN;
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  if (rounded > 7) return 7;
+  if (rounded < 1) return 1;
+  return rounded;
+}
+
 /** Normaliza um item bruto. Retorna null quando faltam campos obrigatórios. */
 function normalizeItem(
   raw: z.infer<typeof rawItemSchema>,
@@ -107,7 +123,25 @@ function normalizeItem(
       fluxo: validatedFluxo,
     };
   }
-  const weekdays = [...new Set(raw.dias_da_semana ?? [])].sort((a, b) => a - b);
+
+  if (raw.tipo === "habito") {
+    const meta = parseMetaSemanal(raw.meta_semanal);
+    if (meta !== null) {
+      if (raw.data_fim && raw.data_fim < today) return null;
+      return {
+        titulo: raw.titulo,
+        tipo: "habito",
+        meta_semanal: meta,
+        data_fim: raw.data_fim ?? null,
+        etiqueta: matchedEtiqueta,
+      };
+    }
+    // Sem meta válida em item "habito": converte para "semanal" como antes.
+  }
+
+  const rawDays = [...new Set(raw.dias_da_semana ?? [])].sort((a, b) => a - b);
+  const weekdays =
+    rawDays.length > 0 ? rawDays : raw.tipo === "habito" ? [1, 3, 5] : [];
   if (weekdays.length === 0) return null;
   const start = raw.data_inicio ?? today;
   const end = raw.data_fim ?? endOfNextMonthISO(today);

@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { DayCard } from "@/components/day-card";
+import { HabitsHomeCard } from "@/components/habits-home-card";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -289,6 +290,9 @@ export function HomeView() {
           </div>
         </div>
       </section>
+
+      {/* Hábitos ativos na semana atual */}
+      <HabitsHomeCard />
 
       {/* Resumo financeiro da janela exibida */}
       <WeekSummary

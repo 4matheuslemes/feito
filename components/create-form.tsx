@@ -34,6 +34,7 @@ type Draft = {
   dias: number[];
   inicio: string;
   fim: string;
+  metaSemanal: number;
   valor: string;
   tipoValor: TipoValor;
   planoId: string;
@@ -41,6 +42,8 @@ type Draft = {
   aiSuggestedEtiqueta?: boolean;
   aiSuggestedValor?: boolean;
   aiSuggestedTipoValor?: boolean;
+  aiSuggestedMeta?: boolean;
+  aiSuggestedFim?: boolean;
 };
 
 type Phase = "input" | "preview";
@@ -83,6 +86,7 @@ function blankDraft(today: string): Draft {
     dias: [],
     inicio: today,
     fim: "",
+    metaSemanal: 3,
     valor: "",
     tipoValor: "saida",
     planoId: "",
@@ -90,6 +94,8 @@ function blankDraft(today: string): Draft {
     aiSuggestedEtiqueta: false,
     aiSuggestedValor: false,
     aiSuggestedTipoValor: false,
+    aiSuggestedMeta: false,
+    aiSuggestedFim: false,
   };
 }
 
@@ -107,6 +113,32 @@ function fromInterpreted(
     }
   }
 
+  const aiSuggestedEtiqueta = Boolean(matchedEtiquetaId);
+
+  if (item.tipo === "habito") {
+    const meta = Math.max(1, Math.min(7, Math.round(item.meta_semanal || 3)));
+    const fim = item.data_fim ?? "";
+    return {
+      key: newKey(),
+      titulo: item.titulo,
+      tipo: "habito",
+      data: today,
+      dias: [],
+      inicio: today,
+      fim,
+      metaSemanal: meta,
+      valor: "",
+      tipoValor: "saida",
+      planoId: "",
+      etiquetaId: matchedEtiquetaId,
+      aiSuggestedEtiqueta,
+      aiSuggestedValor: false,
+      aiSuggestedTipoValor: false,
+      aiSuggestedMeta: true,
+      aiSuggestedFim: Boolean(fim),
+    };
+  }
+
   const hasValor =
     typeof item.valor === "number" &&
     Number.isFinite(item.valor) &&
@@ -114,7 +146,6 @@ function fromInterpreted(
   const valorStr = hasValor ? formatSuggestedMoney(item.valor) : "";
   const tipoValor: TipoValor = item.fluxo ?? "saida";
 
-  const aiSuggestedEtiqueta = Boolean(matchedEtiquetaId);
   const aiSuggestedValor = hasValor;
   const aiSuggestedTipoValor =
     hasValor && item.fluxo !== null && item.fluxo !== undefined;
@@ -128,6 +159,7 @@ function fromInterpreted(
       dias: [],
       inicio: today,
       fim: "",
+      metaSemanal: 3,
       valor: valorStr,
       tipoValor,
       planoId: "",
@@ -135,6 +167,8 @@ function fromInterpreted(
       aiSuggestedEtiqueta,
       aiSuggestedValor,
       aiSuggestedTipoValor,
+      aiSuggestedMeta: false,
+      aiSuggestedFim: false,
     };
   }
   return {
@@ -145,6 +179,7 @@ function fromInterpreted(
     dias: item.dias_da_semana,
     inicio: item.data_inicio,
     fim: item.data_fim,
+    metaSemanal: 3,
     valor: valorStr,
     tipoValor,
     planoId: "",
@@ -152,6 +187,8 @@ function fromInterpreted(
     aiSuggestedEtiqueta,
     aiSuggestedValor,
     aiSuggestedTipoValor,
+    aiSuggestedMeta: false,
+    aiSuggestedFim: false,
   };
 }
 
@@ -159,6 +196,23 @@ function fromInterpreted(
 function computeDates(draft: Draft): { dates: string[]; error: string | null } {
   if (draft.titulo.trim() === "") {
     return { dates: [], error: "Informe o título." };
+  }
+  if (draft.tipo === "habito") {
+    if (draft.metaSemanal < 1 || draft.metaSemanal > 7) {
+      return { dates: [], error: "A meta semanal deve ser entre 1 e 7." };
+    }
+    if (draft.fim.trim() !== "") {
+      if (!isValidISODate(draft.fim)) {
+        return { dates: [], error: "Informe uma data final válida." };
+      }
+      if (draft.fim < todayISO()) {
+        return {
+          dates: [],
+          error: "A data final deve ser igual ou posterior a hoje.",
+        };
+      }
+    }
+    return { dates: [], error: null };
   }
   if (draft.tipo === "unica") {
     if (!isValidISODate(draft.data)) {
@@ -257,7 +311,7 @@ export function CreateForm() {
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
   const { plans, etiquetas } = useTasksState();
-  const { addMany, refetch } = useTasksActions();
+  const { addMany, addHabito, refetch } = useTasksActions();
   const { discreet } = usePrivacy();
 
   const [phase, setPhase] = useState<Phase>("input");
@@ -282,6 +336,10 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const allDates = useMemo(
     () => computed.flatMap((entry) => entry.dates).sort(),
     [computed],
+  );
+  const habitCount = useMemo(
+    () => drafts.filter((draft) => draft.tipo === "habito").length,
+    [drafts],
   );
   const hasError = computed.some((entry) => entry.error !== null);
   const canSave = drafts.length > 0 && !hasError && !saving;
@@ -343,6 +401,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     if (!canSave) return;
     setSaving(true);
     setSaveError(null);
+    const today = todayISO();
     const rows: {
       titulo: string;
       data: string;
@@ -353,7 +412,13 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
       plano_id: string | null;
       etiqueta_id: string | null;
     }[] = [];
+    const habitDrafts: Draft[] = [];
+
     drafts.forEach((draft, index) => {
+      if (draft.tipo === "habito") {
+        habitDrafts.push(draft);
+        return;
+      }
       const titulo = draft.titulo.trim();
       const rawValor = draft.valor.trim();
       const parsedValor = rawValor === "" ? null : parseMoney(rawValor);
@@ -390,21 +455,36 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
         }),
       );
     });
-    // Grava direto no Supabase e recebe as linhas criadas para o store (sem refresh da página).
-    const { data, error } = await createClient()
-      .from("tarefas")
-      .insert(rows)
-      .select();
-    if (error) {
-      setSaveError("Não foi possível salvar. Tente novamente.");
-      setSaving(false);
-      return;
+
+    if (rows.length > 0) {
+      // Grava direto no Supabase e recebe as linhas criadas para o store (sem refresh da página).
+      const { data, error } = await createClient()
+        .from("tarefas")
+        .insert(rows)
+        .select();
+      if (error) {
+        setSaveError("Não foi possível salvar. Tente novamente.");
+        setSaving(false);
+        return;
+      }
+      const created = (data ?? []).map((row) =>
+        mapTaskRow(row as Record<string, unknown>),
+      );
+      addMany(created);
+      if (created.length < rows.length) void refetch();
     }
-    const created = (data ?? []).map((row) =>
-      mapTaskRow(row as Record<string, unknown>),
-    );
-    addMany(created);
-    if (created.length < rows.length) void refetch();
+
+    habitDrafts.forEach((draft) => {
+      addHabito({
+        titulo: draft.titulo.trim(),
+        meta_semanal: draft.metaSemanal,
+        data_inicio: today,
+        data_fim: draft.fim.trim() === "" ? null : draft.fim.trim(),
+        etiqueta_id: draft.etiquetaId || null,
+        ativo: true,
+      });
+    });
+
     resetAllState();
     onSaved();
     router.push("/");
@@ -413,6 +493,25 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   function startOver() {
     resetAllState();
   }
+
+  const totalSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (allDates.length > 0) {
+      parts.push(summarize(allDates));
+    }
+    if (habitCount > 0) {
+      const habitLabel =
+        habitCount === 1
+          ? allDates.length > 0
+            ? "1 hábito"
+            : "Será criado 1 hábito"
+          : allDates.length > 0
+            ? `${habitCount} hábitos`
+            : `Serão criados ${habitCount} hábitos`;
+      parts.push(habitLabel);
+    }
+    return parts.length > 0 ? `${parts.join(" e ")}.` : "";
+  }, [allDates, habitCount]);
 
   return (
     <div className="space-y-3">
@@ -513,15 +612,21 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     }
                   />
 
-                  {/* Botão segmentado "Única | Semanal" */}
+                  {/* Botão segmentado "Única | Semanal | Hábito" */}
                   <div
                     className="mt-3 py-1"
                     role="group"
                     aria-label="Tipo"
                   >
-                    <div className="grid h-10 grid-cols-2 overflow-hidden rounded-full border border-outline">
-                      {(["unica", "semanal"] as const).map((kind) => {
+                    <div className="grid h-10 grid-cols-3 overflow-hidden rounded-full border border-outline">
+                      {(["unica", "semanal", "habito"] as const).map((kind) => {
                         const active = draft.tipo === kind;
+                        const label =
+                          kind === "unica"
+                            ? "Única"
+                            : kind === "semanal"
+                              ? "Semanal"
+                              : "Hábito";
                         return (
                           <button
                             key={kind}
@@ -530,21 +635,91 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                             onClick={() =>
                               updateDraft(draft.key, { tipo: kind })
                             }
-                            className={`state-layer type-label-large flex h-10 items-center justify-center gap-2 border-r border-outline last:border-r-0 ${
+                            className={`state-layer type-label-large flex h-10 items-center justify-center gap-1.5 border-r border-outline px-2 last:border-r-0 ${
                               active
                                 ? "bg-secondary-container text-on-secondary-container"
                                 : "bg-transparent text-on-surface"
                             }`}
                           >
                             {active && <CheckIcon size={18} />}
-                            <span>{kind === "unica" ? "Única" : "Semanal"}</span>
+                            <span>{label}</span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {draft.tipo === "unica" ? (
+                  {draft.tipo === "habito" ? (
+                    <div className="mt-3 space-y-3">
+                      <div>
+                        <p className="type-body-small mb-1 text-on-surface-variant">
+                          Meta por semana
+                        </p>
+                        <div className="flex h-14 items-center justify-between rounded-xs border border-outline px-2">
+                          <button
+                            type="button"
+                            aria-label="Diminuir meta semanal"
+                            disabled={draft.metaSemanal <= 1}
+                            onClick={() =>
+                              updateDraft(draft.key, {
+                                metaSemanal: Math.max(1, draft.metaSemanal - 1),
+                                aiSuggestedMeta: false,
+                              })
+                            }
+                            className="state-layer type-title-large flex size-12 items-center justify-center rounded-full text-primary disabled:pointer-events-none disabled:text-on-surface/38"
+                          >
+                            −
+                          </button>
+                          <span
+                            aria-live="polite"
+                            className="type-title-medium text-on-surface tabular-nums"
+                          >
+                            {draft.metaSemanal}x por semana
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Aumentar meta semanal"
+                            disabled={draft.metaSemanal >= 7}
+                            onClick={() =>
+                              updateDraft(draft.key, {
+                                metaSemanal: Math.min(7, draft.metaSemanal + 1),
+                                aiSuggestedMeta: false,
+                              })
+                            }
+                            className="state-layer type-title-large flex size-12 items-center justify-center rounded-full text-primary disabled:pointer-events-none disabled:text-on-surface/38"
+                          >
+                            +
+                          </button>
+                        </div>
+                        {draft.aiSuggestedMeta && (
+                          <p className="type-body-small mt-1 px-4 text-on-surface-variant">
+                            Sugerido pela IA
+                          </p>
+                        )}
+                      </div>
+
+                      <TextField
+                        id={`hf-${draft.key}`}
+                        type="date"
+                        label="Data final (opcional)"
+                        value={draft.fim}
+                        supportingText={
+                          draft.aiSuggestedFim ? "Sugerido pela IA" : undefined
+                        }
+                        error={
+                          draft.fim.trim() !== "" &&
+                          (!isValidISODate(draft.fim) ||
+                            draft.fim < todayISO())
+                        }
+                        onChange={(event) =>
+                          updateDraft(draft.key, {
+                            fim: event.target.value,
+                            aiSuggestedFim: false,
+                          })
+                        }
+                      />
+                    </div>
+                  ) : draft.tipo === "unica" ? (
                     <TextField
                       id={`d-${draft.key}`}
                       type="date"
@@ -623,62 +798,66 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     </div>
                   )}
 
-                  <TextField
-                    id={`v-${draft.key}`}
-                    label="Valor"
-                    prefix="R$"
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    value={draft.valor}
-                    supportingText={
-                      draft.aiSuggestedValor
-                        ? "Sugerido pela IA"
-                        : discreet
-                          ? "Valores escondidos na tela"
-                          : undefined
-                    }
-                    error={
-                      draft.valor.trim() !== "" &&
-                      (parseMoney(draft.valor) ?? 0) <= 0
-                    }
-                    onChange={(event) =>
-                      updateDraft(draft.key, {
-                        valor: event.target.value,
-                        aiSuggestedValor: false,
-                      })
-                    }
-                    className="mt-3"
-                  />
-
-                  {draft.valor.trim() !== "" && (
-                    <div>
-                      <ValueTypeSegmented
-                        value={draft.tipoValor}
-                        onChange={(next) =>
+                  {draft.tipo !== "habito" && (
+                    <>
+                      <TextField
+                        id={`v-${draft.key}`}
+                        label="Valor"
+                        prefix="R$"
+                        inputMode="decimal"
+                        placeholder="0,00"
+                        value={draft.valor}
+                        supportingText={
+                          draft.aiSuggestedValor
+                            ? "Sugerido pela IA"
+                            : discreet
+                              ? "Valores escondidos na tela"
+                              : undefined
+                        }
+                        error={
+                          draft.valor.trim() !== "" &&
+                          (parseMoney(draft.valor) ?? 0) <= 0
+                        }
+                        onChange={(event) =>
                           updateDraft(draft.key, {
-                            tipoValor: next,
-                            aiSuggestedTipoValor: false,
+                            valor: event.target.value,
+                            aiSuggestedValor: false,
                           })
                         }
-                        className="mt-2"
+                        className="mt-3"
                       />
-                      {draft.aiSuggestedTipoValor && (
-                        <p className="type-body-small mt-0.5 px-4 text-on-surface-variant">
-                          Sugerido pela IA
-                        </p>
-                      )}
-                    </div>
-                  )}
 
-                  <PlanSelectField
-                    id={`p-${draft.key}`}
-                    value={draft.planoId}
-                    onChange={(next) =>
-                      updateDraft(draft.key, { planoId: next })
-                    }
-                    plans={plans}
-                    className="mt-3"
-                  />
+                      {draft.valor.trim() !== "" && (
+                        <div>
+                          <ValueTypeSegmented
+                            value={draft.tipoValor}
+                            onChange={(next) =>
+                              updateDraft(draft.key, {
+                                tipoValor: next,
+                                aiSuggestedTipoValor: false,
+                              })
+                            }
+                            className="mt-2"
+                          />
+                          {draft.aiSuggestedTipoValor && (
+                            <p className="type-body-small mt-0.5 px-4 text-on-surface-variant">
+                              Sugerido pela IA
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <PlanSelectField
+                        id={`p-${draft.key}`}
+                        value={draft.planoId}
+                        onChange={(next) =>
+                          updateDraft(draft.key, { planoId: next })
+                        }
+                        plans={plans}
+                        className="mt-3"
+                      />
+                    </>
+                  )}
 
                   <div className="mt-3">
                     <EtiquetaSelectField
@@ -701,6 +880,12 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
 
                   {error ? (
                     <p className="type-body-small mt-3 text-error">{error}</p>
+                  ) : draft.tipo === "habito" ? (
+                    <div className="mt-3">
+                      <p className="type-body-medium text-on-surface-variant tabular-nums">
+                        Hábito: {draft.metaSemanal}x por semana
+                      </p>
+                    </div>
                   ) : (
                     <div className="mt-3">
                       <p className="type-body-medium text-on-surface-variant tabular-nums">
@@ -751,11 +936,11 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           </ul>
 
           {/* Cartão de resumo com o total */}
-          {allDates.length > 0 && !hasError && (
+          {totalSummaryText !== "" && !hasError && (
             <div className="rounded-lg bg-surface-container-low p-4 text-on-surface">
               <p className="type-title-medium text-on-surface">Total</p>
               <p className="type-body-medium mt-1 text-on-surface-variant tabular-nums">
-                {summarize(allDates)}.
+                {totalSummaryText}
               </p>
             </div>
           )}

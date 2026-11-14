@@ -43,7 +43,26 @@ export type Plan = {
   saldo_inicial: number;
 };
 
-export type ItemKind = "unica" | "semanal";
+/** Linha da tabela public.habitos. */
+export type Habito = {
+  id: string;
+  titulo: string;
+  meta_semanal: number;
+  data_inicio: string;
+  data_fim: string | null;
+  etiqueta_id: string | null;
+  ativo: boolean;
+  criado_em?: string;
+};
+
+/** Linha da tabela public.habito_registros. */
+export type RegistroHabito = {
+  id: string;
+  habito_id: string;
+  data: string;
+};
+
+export type ItemKind = "unica" | "semanal" | "habito";
 
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =
@@ -64,4 +83,11 @@ export type InterpretedItem =
       etiqueta?: string | null;
       valor?: number | null;
       fluxo?: TipoValor | null;
+    }
+  | {
+      titulo: string;
+      tipo: "habito";
+      meta_semanal: number;
+      data_fim?: string | null;
+      etiqueta?: string | null;
     };

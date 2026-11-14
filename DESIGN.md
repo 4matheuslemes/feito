@@ -179,4 +179,14 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
   * Corpo aberto: agrupa os itens por dia sem cartões aninhados, com subtítulo leve ("Segunda, 9" e badge "Hoje" em `primary-container`) e espaçamento de 16px.
 - **Item compacto (`TaskItem compact`):** Linha única contendo checkbox, título, ícone de 16px na cor da etiqueta (sem texto nem chip), valor monetário (se houver) em `body-small tabular-nums` e botão de opções.
 
+## 15. Hábitos
+
+- **Cartão na Home (`components/habits-home-card.tsx`):** Exibido em `surface-container-low` (canto 16px) logo abaixo do cabeçalho de progresso da semana e acima do resumo financeiro, sempre refletindo a semana atual (`today`, segunda a domingo). Lista até 5 hábitos ativos (`ativo = true` e sem `data_fim` ou `data_fim >= today`) com link `"Ver todos"` para `/habitos` (oculto quando não há hábitos ativos).
+- **Bloco do hábito na Home:**
+  * Topo: título em `title-small` acompanhado do ícone de 16px da etiqueta na cor dela (se houver); à direita, `"X/Y esta semana"` em `label-large tabular-nums` (em `primary` com visto de 16px quando `contagem >= meta_semanal`).
+  * Meio: fila dos 7 dias de segunda a domingo (`S T Q Q S S D`), cada um como botão circular de 40px: preenchido em `primary` com visto quando registrado; dia de hoje com borda `primary`; dias futuros (`> today`) ou fora de `[data_inicio, data_fim]` desabilitados (`opacity-38`).
+  * Rodapé: sequência de semanas consecutivas cumpridas em `body-small on-surface-variant` com ícone `local_fire_department` (`FireIcon`) de 16px em `primary` quando `>= 1`.
+- **Tela `/habitos` (`components/habitos-view.tsx`, `components/habito-sheet.tsx`):** Lista hábitos ativos e arquivados (arquivados/encerrados com `opacity-60`) exibindo título, meta (`"Nx por semana"`), chip de etiqueta, sequência atual, melhor sequência e gráfico `"Últimas 8 semanas"` com 8 barras verticais proporcionais a `contagem / meta` (`primary` quando cumpriu, `on-surface-variant/40` quando não). Folha modal permite criar, editar, arquivar/reativar e excluir (com confirmação de exclusão dos registros).
+
+
 

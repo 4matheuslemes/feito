@@ -74,6 +74,16 @@ export async function POST(request: Request) {
     }
 
     for (const item of items) {
+      if (item.tipo === "habito") {
+        item.meta_semanal = Math.max(1, Math.min(7, Math.round(item.meta_semanal)));
+        if (item.data_fim && item.data_fim < hoje) {
+          return fail(
+            "A data final do hábito deve ser igual ou posterior a hoje.",
+            422,
+          );
+        }
+        continue;
+      }
       if (item.tipo !== "semanal") continue;
       const total = generateWeeklyDates(
         item.data_inicio,

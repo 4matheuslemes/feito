@@ -8,6 +8,7 @@ import { useTheme } from "next-themes";
 import { FeitoMark } from "@/components/feito-mark";
 import {
   CheckIcon,
+  EventRepeatIcon,
   LabelIcon,
   LogoutIcon,
   SettingsIcon,
@@ -195,6 +196,18 @@ export function AppHeader() {
               >
                 <TaskAltIcon size={24} className="text-on-surface-variant" />
                 <span className="type-body-large">Planos</span>
+              </Link>
+
+              <Link
+                href="/habitos"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <EventRepeatIcon
+                  size={24}
+                  className="text-on-surface-variant"
+                />
+                <span className="type-body-large">Hábitos</span>
               </Link>
 
               <Link

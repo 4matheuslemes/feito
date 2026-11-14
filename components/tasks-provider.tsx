@@ -12,9 +12,10 @@ import {
 } from "react";
 import { useToast } from "@/components/toast";
 import { todayISO } from "@/lib/dates";
+import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
 import { CORES_ETIQUETA, mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
 import { createClient } from "@/lib/supabase/client";
-import type { Etiqueta, Plan, Task } from "@/lib/types";
+import type { Etiqueta, Habito, Plan, RegistroHabito, Task } from "@/lib/types";
 
 export type StoreStatus = "loading" | "ready" | "error";
 
@@ -28,15 +29,21 @@ export type PlanEdit = Partial<PlanInput>;
 /** Campos editáveis de uma etiqueta. */
 export type EtiquetaInput = Omit<Etiqueta, "id">;
 export type EtiquetaEdit = Partial<EtiquetaInput>;
+/** Campos editáveis de um hábito. */
+export type HabitoInput = Omit<Habito, "id" | "criado_em">;
+export type HabitoEdit = Partial<HabitoInput>;
 
 const PAGE_SIZE = 1000;
 const TASK_COLUMNS =
   "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, valor, tipo";
 const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
 const ETIQUETA_COLUMNS = "id, nome, cor, icone";
+const HABITO_COLUMNS =
+  "id, titulo, meta_semanal, data_inicio, data_fim, etiqueta_id, ativo, criado_em";
+const REGISTRO_COLUMNS = "id, habito_id, data";
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 3;
+const SNAPSHOT_VERSION = 4;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -53,6 +60,10 @@ const PLAN_DELETE_ERROR = "Não foi possível excluir o plano. Ele foi restaurad
 const ETIQUETA_ADD_ERROR = "Não foi possível criar a etiqueta. Tente de novo.";
 const ETIQUETA_EDIT_ERROR = "Não foi possível salvar a etiqueta. A alteração foi desfeita.";
 const ETIQUETA_DELETE_ERROR = "Não foi possível excluir a etiqueta. Ela foi restaurada.";
+const HABITO_ADD_ERROR = "Não foi possível criar o hábito. Tente de novo.";
+const HABITO_EDIT_ERROR = "Não foi possível salvar o hábito. A alteração foi desfeita.";
+const HABITO_DELETE_ERROR = "Não foi possível excluir o hábito. Ele foi restaurado.";
+const REGISTRO_TOGGLE_ERROR = "Não foi possível registrar o hábito. A alteração foi desfeita.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -80,6 +91,24 @@ function comparePlans(a: Plan, b: Plan): number {
 function compareEtiquetas(a: Etiqueta, b: Etiqueta): number {
   const byName = collator.compare(a.nome, b.nome);
   if (byName !== 0) return byName;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Hábitos: ativos primeiro, depois criado_em (ou data_inicio), depois título e id. */
+function compareHabitos(a: Habito, b: Habito): number {
+  if (a.ativo !== b.ativo) return a.ativo ? -1 : 1;
+  const createdA = a.criado_em ?? a.data_inicio;
+  const createdB = b.criado_em ?? b.data_inicio;
+  if (createdA !== createdB) return createdA < createdB ? -1 : 1;
+  const byTitle = collator.compare(a.titulo, b.titulo);
+  if (byTitle !== 0) return byTitle;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Registros de hábito: data, habito_id e id. */
+function compareRegistros(a: RegistroHabito, b: RegistroHabito): number {
+  if (a.data !== b.data) return a.data < b.data ? -1 : 1;
+  if (a.habito_id !== b.habito_id) return a.habito_id < b.habito_id ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
@@ -118,6 +147,22 @@ function sameEtiqueta(a: Etiqueta, b: Etiqueta): boolean {
   );
 }
 
+function sameHabito(a: Habito, b: Habito): boolean {
+  return (
+    a.id === b.id &&
+    a.titulo === b.titulo &&
+    a.meta_semanal === b.meta_semanal &&
+    a.data_inicio === b.data_inicio &&
+    a.data_fim === b.data_fim &&
+    a.etiqueta_id === b.etiqueta_id &&
+    a.ativo === b.ativo
+  );
+}
+
+function sameRegistro(a: RegistroHabito, b: RegistroHabito): boolean {
+  return a.id === b.id && a.habito_id === b.habito_id && a.data === b.data;
+}
+
 function sameList<T>(a: T[], b: T[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -139,6 +184,8 @@ type State = {
   tasks: Task[];
   plans: Plan[];
   etiquetas: Etiqueta[];
+  habitos: Habito[];
+  registros: RegistroHabito[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -146,11 +193,26 @@ type State = {
 
 type Action =
   | { type: "today"; today: string }
-  | { type: "hydrate"; tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[] }
+  | {
+      type: "hydrate";
+      tasks: Task[];
+      plans: Plan[];
+      etiquetas: Etiqueta[];
+      habitos: Habito[];
+      registros: RegistroHabito[];
+    }
   | { type: "reset" }
   | { type: "loading" }
   | { type: "failed" }
-  | { type: "merge"; tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[]; locked: ReadonlySet<string> }
+  | {
+      type: "merge";
+      tasks: Task[];
+      plans: Plan[];
+      etiquetas: Etiqueta[];
+      habitos: Habito[];
+      registros: RegistroHabito[];
+      locked: ReadonlySet<string>;
+    }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
   | { type: "remove"; ids: ReadonlySet<string> }
   | { type: "add"; tasks: Task[] }
@@ -161,12 +223,26 @@ type Action =
   | { type: "addEtiqueta"; etiqueta: Etiqueta }
   | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
   | { type: "removeEtiqueta"; id: string }
-  | { type: "restoreEtiqueta"; etiqueta: Etiqueta; taskIds: ReadonlySet<string> };
+  | {
+      type: "restoreEtiqueta";
+      etiqueta: Etiqueta;
+      taskIds: ReadonlySet<string>;
+      habitoIds: ReadonlySet<string>;
+    }
+  | { type: "addHabito"; habito: Habito }
+  | { type: "updateHabito"; id: string; changes: Partial<Habito>; guard?: Partial<Habito> }
+  | { type: "removeHabito"; id: string }
+  | { type: "restoreHabito"; habito: Habito; registros: RegistroHabito[] }
+  | { type: "addRegistro"; registro: RegistroHabito }
+  | { type: "removeRegistrosDia"; habitoId: string; dataISO: string }
+  | { type: "restoreRegistros"; registros: RegistroHabito[] };
 
 const INITIAL_STATE: State = {
   tasks: [],
   plans: [],
   etiquetas: [],
+  habitos: [],
+  registros: [],
   status: "loading",
   today: null,
 };
@@ -220,6 +296,8 @@ function reducer(state: State, action: Action): State {
             tasks: action.tasks,
             plans: action.plans,
             etiquetas: action.etiquetas,
+            habitos: action.habitos,
+            registros: action.registros,
             status: "ready",
           };
     case "reset":
@@ -239,12 +317,28 @@ function reducer(state: State, action: Action): State {
         sameEtiqueta,
         compareEtiquetas,
       );
+      const habitos = mergeById(
+        state.habitos,
+        action.habitos,
+        action.locked,
+        sameHabito,
+        compareHabitos,
+      );
+      const registros = mergeById(
+        state.registros,
+        action.registros,
+        action.locked,
+        sameRegistro,
+        compareRegistros,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
-        etiquetas === state.etiquetas
+        etiquetas === state.etiquetas &&
+        habitos === state.habitos &&
+        registros === state.registros
         ? state
-        : { ...state, tasks, plans, etiquetas, status: "ready" };
+        : { ...state, tasks, plans, etiquetas, habitos, registros, status: "ready" };
     }
     case "update": {
       const target = state.tasks.find((task) => task.id === action.id);
@@ -328,12 +422,15 @@ function reducer(state: State, action: Action): State {
       return { ...state, etiquetas };
     }
     case "removeEtiqueta": {
-      // Os itens ficam, só perdem a etiqueta (o banco zera etiqueta_id).
+      // Os itens e hábitos ficam, só perdem a etiqueta (o banco zera etiqueta_id).
       const etiquetas = state.etiquetas.filter((item) => item.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.etiqueta_id === action.id ? { ...task, etiqueta_id: null } : task,
       );
-      return { ...state, etiquetas, tasks };
+      const habitos = state.habitos.map((habito) =>
+        habito.etiqueta_id === action.id ? { ...habito, etiqueta_id: null } : habito,
+      );
+      return { ...state, etiquetas, tasks, habitos };
     }
     case "restoreEtiqueta": {
       const etiquetas = [
@@ -345,7 +442,79 @@ function reducer(state: State, action: Action): State {
           ? { ...task, etiqueta_id: action.etiqueta.id }
           : task,
       );
-      return { ...state, etiquetas, tasks };
+      const habitos = state.habitos.map((habito) =>
+        action.habitoIds.has(habito.id) && habito.etiqueta_id === null
+          ? { ...habito, etiqueta_id: action.etiqueta.id }
+          : habito,
+      );
+      return { ...state, etiquetas, tasks, habitos };
+    }
+    case "addHabito": {
+      const habitos = [
+        ...state.habitos.filter((item) => item.id !== action.habito.id),
+        action.habito,
+      ].sort(compareHabitos);
+      return { ...state, habitos };
+    }
+    case "updateHabito": {
+      const target = state.habitos.find((item) => item.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (sameHabito(updated, target)) return state;
+      const habitos = state.habitos
+        .map((item) => (item === target ? updated : item))
+        .sort(compareHabitos);
+      return { ...state, habitos };
+    }
+    case "removeHabito": {
+      const habitos = state.habitos.filter((item) => item.id !== action.id);
+      const registros = state.registros.filter((reg) => reg.habito_id !== action.id);
+      return { ...state, habitos, registros };
+    }
+    case "restoreHabito": {
+      const habitos = [
+        ...state.habitos.filter((item) => item.id !== action.habito.id),
+        action.habito,
+      ].sort(compareHabitos);
+      const incomingIds = new Set(action.registros.map((reg) => reg.id));
+      const registros = [
+        ...state.registros.filter((reg) => !incomingIds.has(reg.id)),
+        ...action.registros,
+      ].sort(compareRegistros);
+      return { ...state, habitos, registros };
+    }
+    case "addRegistro": {
+      const registros = [
+        ...state.registros.filter(
+          (reg) =>
+            reg.id !== action.registro.id &&
+            !(
+              reg.habito_id === action.registro.habito_id &&
+              reg.data === action.registro.data
+            ),
+        ),
+        action.registro,
+      ].sort(compareRegistros);
+      return { ...state, registros };
+    }
+    case "removeRegistrosDia": {
+      const registros = state.registros.filter(
+        (reg) =>
+          !(reg.habito_id === action.habitoId && reg.data === action.dataISO),
+      );
+      return registros.length === state.registros.length
+        ? state
+        : { ...state, registros };
+    }
+    case "restoreRegistros": {
+      if (action.registros.length === 0) return state;
+      const incomingIds = new Set(action.registros.map((reg) => reg.id));
+      const registros = [
+        ...state.registros.filter((reg) => !incomingIds.has(reg.id)),
+        ...action.registros,
+      ].sort(compareRegistros);
+      return { ...state, registros };
     }
   }
 }
@@ -435,7 +604,37 @@ function isEtiquetaLike(value: unknown): value is Etiqueta {
   );
 }
 
-type Snapshot = { tasks: Task[]; plans: Plan[]; etiquetas: Etiqueta[] };
+function isHabitoLike(value: unknown): value is Habito {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.titulo === "string" &&
+    typeof row.meta_semanal === "number" &&
+    typeof row.data_inicio === "string" &&
+    (row.data_fim === null || typeof row.data_fim === "string") &&
+    (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
+    typeof row.ativo === "boolean"
+  );
+}
+
+function isRegistroLike(value: unknown): value is RegistroHabito {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.habito_id === "string" &&
+    typeof row.data === "string"
+  );
+}
+
+type Snapshot = {
+  tasks: Task[];
+  plans: Plan[];
+  etiquetas: Etiqueta[];
+  habitos: Habito[];
+  registros: RegistroHabito[];
+};
 
 function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
@@ -446,12 +645,22 @@ function readSnapshot(userId: string): Snapshot | null {
       tasks?: unknown;
       plans?: unknown;
       etiquetas?: unknown;
+      habitos?: unknown;
+      registros?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
     if (!Array.isArray(parsed.plans) || !parsed.plans.every(isPlanLike)) return null;
     if (!Array.isArray(parsed.etiquetas) || !parsed.etiquetas.every(isEtiquetaLike)) return null;
-    return { tasks: parsed.tasks, plans: parsed.plans, etiquetas: parsed.etiquetas };
+    if (!Array.isArray(parsed.habitos) || !parsed.habitos.every(isHabitoLike)) return null;
+    if (!Array.isArray(parsed.registros) || !parsed.registros.every(isRegistroLike)) return null;
+    return {
+      tasks: parsed.tasks,
+      plans: parsed.plans,
+      etiquetas: parsed.etiquetas,
+      habitos: parsed.habitos,
+      registros: parsed.registros,
+    };
   } catch {
     return null;
   }
@@ -465,6 +674,8 @@ function writeSnapshot(userId: string, snapshot: Snapshot): void {
       tasks: snapshot.tasks,
       plans: snapshot.plans,
       etiquetas: snapshot.etiquetas,
+      habitos: snapshot.habitos,
+      registros: snapshot.registros,
     }),
   );
 }
@@ -510,12 +721,45 @@ async function fetchAllEtiquetas(): Promise<Etiqueta[] | null> {
   return (data as Record<string, unknown>[]).map(mapEtiquetaRow);
 }
 
+/** Consulta única com todos os hábitos do usuário. */
+async function fetchAllHabitos(): Promise<Habito[] | null> {
+  const { data, error } = await createClient()
+    .from("habitos")
+    .select(HABITO_COLUMNS)
+    .order("criado_em", { ascending: true });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapHabitoRow);
+}
+
+/** Busca TODOS os registros de hábito do usuário (RLS) em blocos de 1000. */
+async function fetchAllRegistrosHabito(): Promise<RegistroHabito[] | null> {
+  const supabase = createClient();
+  const byId = new Map<string, RegistroHabito>();
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("habito_registros")
+      .select(REGISTRO_COLUMNS)
+      .order("data", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error || !data) return null;
+    for (const row of data as Record<string, unknown>[]) {
+      const reg = mapRegistroHabitoRow(row);
+      byId.set(reg.id, reg);
+    }
+    if (data.length < PAGE_SIZE) break;
+  }
+  return [...byId.values()];
+}
+
 /* ------------------------------ Contextos ----------------------------- */
 
 type StateValue = {
   tasks: Task[];
   plans: Plan[];
   etiquetas: Etiqueta[];
+  habitos: Habito[];
+  registros: RegistroHabito[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -533,6 +777,10 @@ type ActionsValue = {
   addEtiqueta: (input: EtiquetaInput) => void;
   updateEtiqueta: (id: string, changes: EtiquetaEdit) => void;
   removeEtiqueta: (id: string) => void;
+  addHabito: (input: HabitoInput) => void;
+  updateHabito: (id: string, changes: HabitoEdit) => void;
+  removeHabito: (id: string) => void;
+  toggleRegistro: (habitoId: string, dataISO: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -561,6 +809,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
   const userIdRef = useRef<string | null>(null);
   const hydratedUserRef = useRef<string | null>(null);
   const pendingRef = useRef(new Map<string, number>());
+  const pendingToggleRegistrosRef = useRef(new Set<string>());
   const touchedRef = useRef(new Map<string, number>());
   const chainsRef = useRef(new Map<string, Promise<void>>());
   const inFlightRef = useRef<Promise<boolean> | null>(null);
@@ -622,20 +871,26 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       let tasks: Task[] | null = null;
       let plans: Plan[] | null = null;
       let etiquetas: Etiqueta[] | null = null;
+      let habitos: Habito[] | null = null;
+      let registros: RegistroHabito[] | null = null;
       try {
-        [tasks, plans, etiquetas] = await Promise.all([
+        [tasks, plans, etiquetas, habitos, registros] = await Promise.all([
           fetchAllTasks(),
           fetchAllPlans(),
           fetchAllEtiquetas(),
+          fetchAllHabitos(),
+          fetchAllRegistrosHabito(),
         ]);
       } catch {
         tasks = null;
         plans = null;
         etiquetas = null;
+        habitos = null;
+        registros = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
-      if (!tasks || !plans || !etiquetas) {
+      if (!tasks || !plans || !etiquetas || !habitos || !registros) {
         dispatch({ type: "failed" });
         return false;
       }
@@ -646,7 +901,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         if (at >= startedAt) locked.add(id);
         else touchedRef.current.delete(id);
       }
-      dispatch({ type: "merge", tasks, plans, etiquetas, locked });
+      dispatch({ type: "merge", tasks, plans, etiquetas, habitos, registros, locked });
       return true;
     })().finally(() => {
       if (inFlightRef.current === run) inFlightRef.current = null;
@@ -678,6 +933,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       tasks: snapshot.tasks,
       plans: snapshot.plans,
       etiquetas: snapshot.etiquetas,
+      habitos: snapshot.habitos,
+      registros: snapshot.registros,
     });
   }, []);
 
@@ -689,6 +946,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     function resetStore() {
       inFlightRef.current = null;
       pendingRef.current.clear();
+      pendingToggleRegistrosRef.current.clear();
       touchedRef.current.clear();
       chainsRef.current.clear();
       lastFetchRef.current = 0;
@@ -714,6 +972,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             tasks: snapshot.tasks,
             plans: snapshot.plans,
             etiquetas: snapshot.etiquetas,
+            habitos: snapshot.habitos,
+            registros: snapshot.registros,
           });
         }
       }
@@ -753,19 +1013,21 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     function persistNow() {
       const id = userIdRef.current;
-      const { tasks, plans, etiquetas, status } = stateRef.current;
+      const { tasks, plans, etiquetas, habitos, registros, status } = stateRef.current;
       const last = lastWrittenRef.current;
       if (!id || status !== "ready") return;
       if (
         last &&
         last.tasks === tasks &&
         last.plans === plans &&
-        last.etiquetas === etiquetas
+        last.etiquetas === etiquetas &&
+        last.habitos === habitos &&
+        last.registros === registros
       ) {
         return;
       }
-      lastWrittenRef.current = { tasks, plans, etiquetas };
-      writeSnapshot(id, { tasks, plans, etiquetas });
+      lastWrittenRef.current = { tasks, plans, etiquetas, habitos, registros };
+      writeSnapshot(id, { tasks, plans, etiquetas, habitos, registros });
     }
 
     function onHide() {
@@ -797,7 +1059,9 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last &&
         last.tasks === state.tasks &&
         last.plans === state.plans &&
-        last.etiquetas === state.etiquetas
+        last.etiquetas === state.etiquetas &&
+        last.habitos === state.habitos &&
+        last.registros === state.registros
       ) {
         return;
       }
@@ -805,11 +1069,15 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         tasks: state.tasks,
         plans: state.plans,
         etiquetas: state.etiquetas,
+        habitos: state.habitos,
+        registros: state.registros,
       };
       writeSnapshot(id, {
         tasks: state.tasks,
         plans: state.plans,
         etiquetas: state.etiquetas,
+        habitos: state.habitos,
+        registros: state.registros,
       });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -1133,8 +1401,11 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const taskIds = stateRef.current.tasks
         .filter((task) => task.etiqueta_id === id)
         .map((task) => task.id);
+      const habitoIds = stateRef.current.habitos
+        .filter((habito) => habito.etiqueta_id === id)
+        .map((habito) => habito.id);
 
-      beginMutation([id, ...taskIds]);
+      beginMutation([id, ...taskIds, ...habitoIds]);
       dispatch({ type: "removeEtiqueta", id });
 
       void (async () => {
@@ -1148,16 +1419,218 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds]);
+        endMutation([id, ...taskIds, ...habitoIds]);
         if (!ok) {
           dispatch({
             type: "restoreEtiqueta",
             etiqueta,
             taskIds: new Set(taskIds),
+            habitoIds: new Set(habitoIds),
           });
           showToast(ETIQUETA_DELETE_ERROR);
         }
       })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const addHabito = useCallback(
+    (input: HabitoInput) => {
+      const id = crypto.randomUUID();
+      const criado_em = new Date().toISOString();
+      const habito: Habito = { id, criado_em, ...input };
+      beginMutation([id]);
+      dispatch({ type: "addHabito", habito });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let userId = userIdRef.current;
+          if (!userId) {
+            const { data } = await supabase.auth.getSession();
+            userId = data.session?.user?.id ?? null;
+          }
+          if (userId) {
+            const { error } = await supabase
+              .from("habitos")
+              .insert({ id, user_id: userId, ...input });
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "removeHabito", id });
+          showToast(HABITO_ADD_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const updateHabito = useCallback(
+    (id: string, changes: HabitoEdit) => {
+      const current = stateRef.current.habitos.find((item) => item.id === id);
+      if (!current) return;
+      const keys = Object.keys(changes) as (keyof HabitoEdit)[];
+      if (keys.length === 0) return;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, current[key]]),
+      ) as HabitoEdit;
+
+      beginMutation([id]);
+      dispatch({ type: "updateHabito", id, changes });
+
+      enqueue(id, async () => {
+        let ok = false;
+        try {
+          const { data, error } = await createClient()
+            .from("habitos")
+            .update(changes)
+            .eq("id", id)
+            .select("id");
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({
+            type: "updateHabito",
+            id,
+            changes: previous,
+            guard: changes,
+          });
+          showToast(HABITO_EDIT_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const removeHabito = useCallback(
+    (id: string) => {
+      const habito = stateRef.current.habitos.find((item) => item.id === id);
+      if (!habito) return;
+      const removedRegistros = stateRef.current.registros.filter(
+        (reg) => reg.habito_id === id,
+      );
+      const regIds = removedRegistros.map((reg) => reg.id);
+
+      beginMutation([id, ...regIds]);
+      dispatch({ type: "removeHabito", id });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          const { error: regError } = await supabase
+            .from("habito_registros")
+            .delete()
+            .eq("habito_id", id);
+          if (!regError) {
+            const { error } = await supabase
+              .from("habitos")
+              .delete()
+              .eq("id", id);
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id, ...regIds]);
+        if (!ok) {
+          dispatch({
+            type: "restoreHabito",
+            habito,
+            registros: removedRegistros,
+          });
+          showToast(HABITO_DELETE_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const toggleRegistro = useCallback(
+    (habitoId: string, dataISO: string) => {
+      const toggleKey = `${habitoId}:${dataISO}`;
+      if (pendingToggleRegistrosRef.current.has(toggleKey)) return;
+
+      const existing = stateRef.current.registros.filter(
+        (reg) => reg.habito_id === habitoId && reg.data === dataISO,
+      );
+
+      pendingToggleRegistrosRef.current.add(toggleKey);
+
+      if (existing.length > 0) {
+        const ids = existing.map((reg) => reg.id);
+        beginMutation(ids);
+        dispatch({ type: "removeRegistrosDia", habitoId, dataISO });
+
+        void (async () => {
+          let ok = false;
+          try {
+            const { error } = await createClient()
+              .from("habito_registros")
+              .delete()
+              .eq("habito_id", habitoId)
+              .eq("data", dataISO);
+            ok = !error;
+          } catch {
+            ok = false;
+          } finally {
+            pendingToggleRegistrosRef.current.delete(toggleKey);
+            endMutation(ids);
+          }
+          if (!ok) {
+            dispatch({ type: "restoreRegistros", registros: existing });
+            showToast(REGISTRO_TOGGLE_ERROR);
+          }
+        })();
+      } else {
+        const id = crypto.randomUUID();
+        const optimistic: RegistroHabito = {
+          id,
+          habito_id: habitoId,
+          data: dataISO,
+        };
+        beginMutation([id]);
+        dispatch({ type: "addRegistro", registro: optimistic });
+
+        void (async () => {
+          let ok = false;
+          try {
+            const supabase = createClient();
+            let userId = userIdRef.current;
+            if (!userId) {
+              const { data } = await supabase.auth.getSession();
+              userId = data.session?.user?.id ?? null;
+            }
+            if (userId) {
+              const { error } = await supabase.from("habito_registros").insert({
+                id,
+                user_id: userId,
+                habito_id: habitoId,
+                data: dataISO,
+              });
+              const code = (error as { code?: string } | null)?.code;
+              ok = !error || code === "23505";
+            }
+          } catch {
+            ok = false;
+          } finally {
+            pendingToggleRegistrosRef.current.delete(toggleKey);
+            endMutation([id]);
+          }
+          if (!ok) {
+            dispatch({ type: "removeRegistrosDia", habitoId, dataISO });
+            showToast(REGISTRO_TOGGLE_ERROR);
+          }
+        })();
+      }
     },
     [beginMutation, endMutation, showToast],
   );
@@ -1167,10 +1640,20 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       tasks: state.tasks,
       plans: state.plans,
       etiquetas: state.etiquetas,
+      habitos: state.habitos,
+      registros: state.registros,
       status: state.status,
       today: state.today,
     }),
-    [state.tasks, state.plans, state.etiquetas, state.status, state.today],
+    [
+      state.tasks,
+      state.plans,
+      state.etiquetas,
+      state.habitos,
+      state.registros,
+      state.status,
+      state.today,
+    ],
   );
 
   const actionsValue = useMemo<ActionsValue>(
@@ -1186,6 +1669,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       addEtiqueta,
       updateEtiqueta,
       removeEtiqueta,
+      addHabito,
+      updateHabito,
+      removeHabito,
+      toggleRegistro,
       refetch,
     }),
     [
@@ -1200,6 +1687,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       addEtiqueta,
       updateEtiqueta,
       removeEtiqueta,
+      addHabito,
+      updateHabito,
+      removeHabito,
+      toggleRegistro,
       refetch,
     ],
   );
