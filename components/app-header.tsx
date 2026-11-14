@@ -211,6 +211,18 @@ export function AppHeader() {
               </Link>
 
               <Link
+                href="/contas"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <EventRepeatIcon
+                  size={24}
+                  className="text-on-surface-variant"
+                />
+                <span className="type-body-large">Contas mensais</span>
+              </Link>
+
+              <Link
                 href="/etiquetas"
                 onClick={() => setOpen(false)}
                 className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"

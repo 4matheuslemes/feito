@@ -55,6 +55,7 @@ export function mapTaskRow(row: Record<string, unknown>): Task {
     criado_em: String(row.criado_em ?? ""),
     plano_id: toStringOrNull(row.plano_id),
     etiqueta_id: toStringOrNull(row.etiqueta_id),
+    recorrencia_id: toStringOrNull(row.recorrencia_id),
     valor,
     tipo: valor === null ? null : toTipo(row.tipo),
   };

@@ -58,9 +58,12 @@ function FloatingNavContent() {
     pathname === "/etiquetas" || pathname.startsWith("/etiquetas/");
   const isHabitos =
     pathname === "/habitos" || pathname.startsWith("/habitos/");
+  const isContas =
+    pathname === "/contas" || pathname.startsWith("/contas/");
   const isAgenda = pathname === "/agenda";
   const isHome = pathname === "/";
-  const neverCollapse = isCreate || isPlans || isEtiquetas || isHabitos;
+  const neverCollapse =
+    isCreate || isPlans || isEtiquetas || isHabitos || isContas;
 
   const scrollState = useRef({
     lastY: 0,

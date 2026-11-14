@@ -188,5 +188,12 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
   * Rodapé: sequência de semanas consecutivas cumpridas em `body-small on-surface-variant` com ícone `local_fire_department` (`FireIcon`) de 16px em `primary` quando `>= 1`.
 - **Tela `/habitos` (`components/habitos-view.tsx`, `components/habito-sheet.tsx`):** Lista hábitos ativos e arquivados (arquivados/encerrados com `opacity-60`) exibindo título, meta (`"Nx por semana"`), chip de etiqueta, sequência atual, melhor sequência e gráfico `"Últimas 8 semanas"` com 8 barras verticais proporcionais a `contagem / meta` (`primary` quando cumpriu, `on-surface-variant/40` quando não). Folha modal permite criar, editar, arquivar/reativar e excluir (com confirmação de exclusão dos registros).
 
+## 16. Contas mensais
+
+- **Geração automática (`lib/recurrence.ts`, `components/tasks-provider.tsx`):** Ao abrir o app (após a primeira carga da sessão) e logo após criar ou editar uma regra ativa, o provedor gera automaticamente os itens em `public.tarefas` de `max(data_inicio, gerado_ate + 1)` até o último dia do mês de `hoje + 3 meses` (`horizonte(hoje)`), ajustando o `dia_do_mes` ao último dia de cada mês (`diaEfetivo`, ex.: 31 vira 30 em abril e 28/29 em fevereiro). Usa `upsert` com `onConflict: "recorrencia_id,data", ignoreDuplicates: true` e trava em memória (single-flight) antes de atualizar `gerado_ate`.
+- **Tela `/contas` (`components/contas-view.tsx`, `components/conta-sheet.tsx`):** Mesmo padrão de cabeçalho de `/planos`, `/etiquetas` e `/habitos` com botão preenchido `"Nova conta mensal"`. Lista cada regra em cartão `surface-container-low` (canto 16px) com título, badge de estado (`"Ativa"`, `"Pausada"`, `"Encerrada"`), valor com `<Money/>` (respeitando o modo discreto), `"Todo dia N"`, próxima ocorrência, plano, chip de etiqueta e chave (`role="switch"`) para pausar/ativar. Tocar no cartão abre a folha de edição (`ContaSheet`) com exclusão em duas opções (`"Excluir só a regra"` ou `"Excluir a regra e os itens futuros pendentes"`).
+- **Tela Criar (`components/create-form.tsx`):** O seletor de tipo inclui `"Mensal"` (`Única | Semanal | Hábito | Mensal` em grade 2x2 no celular e 1x4 a partir de `sm`), exibindo resumo `"Todo dia N, a partir de DD/MM"` e salvando via `addRecorrencia`.
+
+
 
 

@@ -19,10 +19,12 @@ import {
   formatWithWeekdayBR,
   generateWeeklyDates,
   isValidISODate,
+  parseISODate,
   todayISO,
 } from "@/lib/dates";
 import { parseMoney } from "@/lib/money";
 import { mapTaskRow } from "@/lib/plans";
+import { proximaOcorrenciaMensal } from "@/lib/recurrence";
 import { createClient } from "@/lib/supabase/client";
 import type { InterpretedItem, ItemKind, TipoValor } from "@/lib/types";
 
@@ -35,6 +37,7 @@ type Draft = {
   inicio: string;
   fim: string;
   metaSemanal: number;
+  diaDoMes: number;
   valor: string;
   tipoValor: TipoValor;
   planoId: string;
@@ -43,6 +46,7 @@ type Draft = {
   aiSuggestedValor?: boolean;
   aiSuggestedTipoValor?: boolean;
   aiSuggestedMeta?: boolean;
+  aiSuggestedDiaDoMes?: boolean;
   aiSuggestedFim?: boolean;
 };
 
@@ -87,6 +91,7 @@ function blankDraft(today: string): Draft {
     inicio: today,
     fim: "",
     metaSemanal: 3,
+    diaDoMes: parseISODate(today).getDate(),
     valor: "",
     tipoValor: "saida",
     planoId: "",
@@ -95,6 +100,7 @@ function blankDraft(today: string): Draft {
     aiSuggestedValor: false,
     aiSuggestedTipoValor: false,
     aiSuggestedMeta: false,
+    aiSuggestedDiaDoMes: false,
     aiSuggestedFim: false,
   };
 }
@@ -114,6 +120,7 @@ function fromInterpreted(
   }
 
   const aiSuggestedEtiqueta = Boolean(matchedEtiquetaId);
+  const defaultDiaDoMes = parseISODate(today).getDate();
 
   if (item.tipo === "habito") {
     const meta = Math.max(1, Math.min(7, Math.round(item.meta_semanal || 3)));
@@ -127,6 +134,7 @@ function fromInterpreted(
       inicio: today,
       fim,
       metaSemanal: meta,
+      diaDoMes: defaultDiaDoMes,
       valor: "",
       tipoValor: "saida",
       planoId: "",
@@ -135,6 +143,7 @@ function fromInterpreted(
       aiSuggestedValor: false,
       aiSuggestedTipoValor: false,
       aiSuggestedMeta: true,
+      aiSuggestedDiaDoMes: false,
       aiSuggestedFim: Boolean(fim),
     };
   }
@@ -150,6 +159,35 @@ function fromInterpreted(
   const aiSuggestedTipoValor =
     hasValor && item.fluxo !== null && item.fluxo !== undefined;
 
+  if (item.tipo === "mensal") {
+    const dia = Math.max(
+      1,
+      Math.min(31, Math.round(item.dia_do_mes || defaultDiaDoMes)),
+    );
+    const fim = item.data_fim ?? "";
+    return {
+      key: newKey(),
+      titulo: item.titulo,
+      tipo: "mensal",
+      data: today,
+      dias: [],
+      inicio: today,
+      fim,
+      metaSemanal: 3,
+      diaDoMes: dia,
+      valor: valorStr,
+      tipoValor,
+      planoId: "",
+      etiquetaId: matchedEtiquetaId,
+      aiSuggestedEtiqueta,
+      aiSuggestedValor,
+      aiSuggestedTipoValor,
+      aiSuggestedMeta: false,
+      aiSuggestedDiaDoMes: true,
+      aiSuggestedFim: Boolean(fim),
+    };
+  }
+
   if (item.tipo === "unica") {
     return {
       key: newKey(),
@@ -160,6 +198,9 @@ function fromInterpreted(
       inicio: today,
       fim: "",
       metaSemanal: 3,
+      diaDoMes: isValidISODate(item.data)
+        ? parseISODate(item.data).getDate()
+        : defaultDiaDoMes,
       valor: valorStr,
       tipoValor,
       planoId: "",
@@ -168,6 +209,7 @@ function fromInterpreted(
       aiSuggestedValor,
       aiSuggestedTipoValor,
       aiSuggestedMeta: false,
+      aiSuggestedDiaDoMes: false,
       aiSuggestedFim: false,
     };
   }
@@ -180,6 +222,7 @@ function fromInterpreted(
     inicio: item.data_inicio,
     fim: item.data_fim,
     metaSemanal: 3,
+    diaDoMes: defaultDiaDoMes,
     valor: valorStr,
     tipoValor,
     planoId: "",
@@ -188,6 +231,7 @@ function fromInterpreted(
     aiSuggestedValor,
     aiSuggestedTipoValor,
     aiSuggestedMeta: false,
+    aiSuggestedDiaDoMes: false,
     aiSuggestedFim: false,
   };
 }
@@ -210,6 +254,29 @@ function computeDates(draft: Draft): { dates: string[]; error: string | null } {
           dates: [],
           error: "A data final deve ser igual ou posterior a hoje.",
         };
+      }
+    }
+    return { dates: [], error: null };
+  }
+  if (draft.tipo === "mensal") {
+    if (draft.diaDoMes < 1 || draft.diaDoMes > 31) {
+      return { dates: [], error: "O dia do mês deve ser entre 1 e 31." };
+    }
+    if (draft.fim.trim() !== "") {
+      if (!isValidISODate(draft.fim)) {
+        return { dates: [], error: "Informe uma data final válida." };
+      }
+      if (draft.fim < todayISO()) {
+        return {
+          dates: [],
+          error: "A data final deve ser igual ou posterior a hoje.",
+        };
+      }
+    }
+    if (draft.valor.trim() !== "") {
+      const parsedValor = parseMoney(draft.valor);
+      if (parsedValor === null || parsedValor <= 0) {
+        return { dates: [], error: "Informe um valor válido." };
       }
     }
     return { dates: [], error: null };
@@ -311,7 +378,7 @@ export function CreateForm() {
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
   const { plans, etiquetas } = useTasksState();
-  const { addMany, addHabito, refetch } = useTasksActions();
+  const { addMany, addHabito, addRecorrencia, refetch } = useTasksActions();
   const { discreet } = usePrivacy();
 
   const [phase, setPhase] = useState<Phase>("input");
@@ -339,6 +406,10 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   );
   const habitCount = useMemo(
     () => drafts.filter((draft) => draft.tipo === "habito").length,
+    [drafts],
+  );
+  const mensalCount = useMemo(
+    () => drafts.filter((draft) => draft.tipo === "mensal").length,
     [drafts],
   );
   const hasError = computed.some((entry) => entry.error !== null);
@@ -413,10 +484,15 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
       etiqueta_id: string | null;
     }[] = [];
     const habitDrafts: Draft[] = [];
+    const mensalDrafts: Draft[] = [];
 
     drafts.forEach((draft, index) => {
       if (draft.tipo === "habito") {
         habitDrafts.push(draft);
+        return;
+      }
+      if (draft.tipo === "mensal") {
+        mensalDrafts.push(draft);
         return;
       }
       const titulo = draft.titulo.trim();
@@ -485,6 +561,26 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
       });
     });
 
+    mensalDrafts.forEach((draft) => {
+      const rawValor = draft.valor.trim();
+      const parsedValor = rawValor === "" ? null : parseMoney(rawValor);
+      const valor =
+        parsedValor !== null && parsedValor > 0 ? parsedValor : null;
+      const tipo: TipoValor | null = valor !== null ? draft.tipoValor : null;
+
+      addRecorrencia({
+        titulo: draft.titulo.trim(),
+        dia_do_mes: draft.diaDoMes,
+        valor,
+        tipo,
+        plano_id: draft.planoId || null,
+        etiqueta_id: draft.etiquetaId || null,
+        data_inicio: today,
+        data_fim: draft.fim.trim() === "" ? null : draft.fim.trim(),
+        ativo: true,
+      });
+    });
+
     resetAllState();
     onSaved();
     router.push("/");
@@ -502,16 +598,27 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     if (habitCount > 0) {
       const habitLabel =
         habitCount === 1
-          ? allDates.length > 0
+          ? parts.length > 0
             ? "1 hábito"
             : "Será criado 1 hábito"
-          : allDates.length > 0
+          : parts.length > 0
             ? `${habitCount} hábitos`
             : `Serão criados ${habitCount} hábitos`;
       parts.push(habitLabel);
     }
+    if (mensalCount > 0) {
+      const mensalLabel =
+        mensalCount === 1
+          ? parts.length > 0
+            ? "1 conta mensal"
+            : "Será criada 1 conta mensal"
+          : parts.length > 0
+            ? `${mensalCount} contas mensais`
+            : `Serão criadas ${mensalCount} contas mensais`;
+      parts.push(mensalLabel);
+    }
     return parts.length > 0 ? `${parts.join(" e ")}.` : "";
-  }, [allDates, habitCount]);
+  }, [allDates, habitCount, mensalCount]);
 
   return (
     <div className="space-y-3">
@@ -595,6 +702,21 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
           <ul className="space-y-3">
             {drafts.map((draft, index) => {
               const { dates, error } = computed[index];
+              const nextMensalDate =
+                draft.tipo === "mensal"
+                  ? proximaOcorrenciaMensal(
+                      {
+                        dia_do_mes: draft.diaDoMes,
+                        data_inicio: todayISO(),
+                        data_fim:
+                          draft.fim.trim() !== "" && isValidISODate(draft.fim)
+                            ? draft.fim.trim()
+                            : null,
+                      },
+                      todayISO(),
+                    )
+                  : null;
+
               return (
                 <li
                   key={draft.key}
@@ -612,40 +734,52 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     }
                   />
 
-                  {/* Botão segmentado "Única | Semanal | Hábito" */}
+                  {/* Botão segmentado "Única | Semanal | Hábito | Mensal" (grade 2x2 no celular) */}
                   <div
                     className="mt-3 py-1"
                     role="group"
                     aria-label="Tipo"
                   >
-                    <div className="grid h-10 grid-cols-3 overflow-hidden rounded-full border border-outline">
-                      {(["unica", "semanal", "habito"] as const).map((kind) => {
-                        const active = draft.tipo === kind;
-                        const label =
-                          kind === "unica"
-                            ? "Única"
-                            : kind === "semanal"
-                              ? "Semanal"
-                              : "Hábito";
-                        return (
-                          <button
-                            key={kind}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              updateDraft(draft.key, { tipo: kind })
-                            }
-                            className={`state-layer type-label-large flex h-10 items-center justify-center gap-1.5 border-r border-outline px-2 last:border-r-0 ${
-                              active
-                                ? "bg-secondary-container text-on-secondary-container"
-                                : "bg-transparent text-on-surface"
-                            }`}
-                          >
-                            {active && <CheckIcon size={18} />}
-                            <span>{label}</span>
-                          </button>
-                        );
-                      })}
+                    <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-outline sm:grid-cols-4 sm:rounded-full">
+                      {(["unica", "semanal", "habito", "mensal"] as const).map(
+                        (kind, kindIdx) => {
+                          const active = draft.tipo === kind;
+                          const label =
+                            kind === "unica"
+                              ? "Única"
+                              : kind === "semanal"
+                                ? "Semanal"
+                                : kind === "habito"
+                                  ? "Hábito"
+                                  : "Mensal";
+                          const cellBorderClass =
+                            kindIdx === 0
+                              ? "border-r border-b border-outline sm:border-b-0"
+                              : kindIdx === 1
+                                ? "border-b border-outline sm:border-r sm:border-b-0"
+                                : kindIdx === 2
+                                  ? "border-r border-outline"
+                                  : "";
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                updateDraft(draft.key, { tipo: kind })
+                              }
+                              className={`state-layer type-label-large flex h-10 items-center justify-center gap-1.5 px-2 ${cellBorderClass} ${
+                                active
+                                  ? "bg-secondary-container text-on-secondary-container"
+                                  : "bg-transparent text-on-surface"
+                              }`}
+                            >
+                              {active && <CheckIcon size={18} />}
+                              <span>{label}</span>
+                            </button>
+                          );
+                        },
+                      )}
                     </div>
                   </div>
 
@@ -700,6 +834,76 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
 
                       <TextField
                         id={`hf-${draft.key}`}
+                        type="date"
+                        label="Data final (opcional)"
+                        value={draft.fim}
+                        supportingText={
+                          draft.aiSuggestedFim ? "Sugerido pela IA" : undefined
+                        }
+                        error={
+                          draft.fim.trim() !== "" &&
+                          (!isValidISODate(draft.fim) ||
+                            draft.fim < todayISO())
+                        }
+                        onChange={(event) =>
+                          updateDraft(draft.key, {
+                            fim: event.target.value,
+                            aiSuggestedFim: false,
+                          })
+                        }
+                      />
+                    </div>
+                  ) : draft.tipo === "mensal" ? (
+                    <div className="mt-3 space-y-3">
+                      <div>
+                        <p className="type-body-small mb-1 text-on-surface-variant">
+                          Dia do mês
+                        </p>
+                        <div className="flex h-14 items-center justify-between rounded-xs border border-outline px-2">
+                          <button
+                            type="button"
+                            aria-label="Diminuir dia do mês"
+                            disabled={draft.diaDoMes <= 1}
+                            onClick={() =>
+                              updateDraft(draft.key, {
+                                diaDoMes: Math.max(1, draft.diaDoMes - 1),
+                                aiSuggestedDiaDoMes: false,
+                              })
+                            }
+                            className="state-layer type-title-large flex size-12 items-center justify-center rounded-full text-primary disabled:pointer-events-none disabled:text-on-surface/38"
+                          >
+                            −
+                          </button>
+                          <span
+                            aria-live="polite"
+                            className="type-title-medium text-on-surface tabular-nums"
+                          >
+                            Todo dia {draft.diaDoMes}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Aumentar dia do mês"
+                            disabled={draft.diaDoMes >= 31}
+                            onClick={() =>
+                              updateDraft(draft.key, {
+                                diaDoMes: Math.min(31, draft.diaDoMes + 1),
+                                aiSuggestedDiaDoMes: false,
+                              })
+                            }
+                            className="state-layer type-title-large flex size-12 items-center justify-center rounded-full text-primary disabled:pointer-events-none disabled:text-on-surface/38"
+                          >
+                            +
+                          </button>
+                        </div>
+                        {draft.aiSuggestedDiaDoMes && (
+                          <p className="type-body-small mt-1 px-4 text-on-surface-variant">
+                            Sugerido pela IA
+                          </p>
+                        )}
+                      </div>
+
+                      <TextField
+                        id={`mf-${draft.key}`}
                         type="date"
                         label="Data final (opcional)"
                         value={draft.fim}
@@ -827,10 +1031,12 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                         className="mt-3"
                       />
 
-                      {draft.valor.trim() !== "" && (
+                      {(draft.tipo === "mensal" ||
+                        draft.valor.trim() !== "") && (
                         <div>
                           <ValueTypeSegmented
                             value={draft.tipoValor}
+                            disabled={draft.valor.trim() === ""}
                             onChange={(next) =>
                               updateDraft(draft.key, {
                                 tipoValor: next,
@@ -839,11 +1045,12 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                             }
                             className="mt-2"
                           />
-                          {draft.aiSuggestedTipoValor && (
-                            <p className="type-body-small mt-0.5 px-4 text-on-surface-variant">
-                              Sugerido pela IA
-                            </p>
-                          )}
+                          {draft.aiSuggestedTipoValor &&
+                            draft.valor.trim() !== "" && (
+                              <p className="type-body-small mt-0.5 px-4 text-on-surface-variant">
+                                Sugerido pela IA
+                              </p>
+                            )}
                         </div>
                       )}
 
@@ -884,6 +1091,14 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
                     <div className="mt-3">
                       <p className="type-body-medium text-on-surface-variant tabular-nums">
                         Hábito: {draft.metaSemanal}x por semana
+                      </p>
+                    </div>
+                  ) : draft.tipo === "mensal" ? (
+                    <div className="mt-3">
+                      <p className="type-body-medium text-on-surface-variant tabular-nums">
+                        {nextMensalDate
+                          ? `Todo dia ${draft.diaDoMes}, a partir de ${formatShortBR(nextMensalDate)}`
+                          : `Todo dia ${draft.diaDoMes}`}
                       </p>
                     </div>
                   ) : (

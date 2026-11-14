@@ -29,6 +29,7 @@ export type Task = {
   criado_em: string;
   plano_id: string | null;
   etiqueta_id: string | null;
+  recorrencia_id?: string | null;
   /** Sempre positivo; o sentido vem de `tipo`. null quando o item não tem valor. */
   valor: number | null;
   tipo: TipoValor | null;
@@ -62,7 +63,23 @@ export type RegistroHabito = {
   data: string;
 };
 
-export type ItemKind = "unica" | "semanal" | "habito";
+/** Linha da tabela public.recorrencias. */
+export type Recorrencia = {
+  id: string;
+  titulo: string;
+  dia_do_mes: number;
+  valor: number | null;
+  tipo: TipoValor | null;
+  plano_id: string | null;
+  etiqueta_id: string | null;
+  data_inicio: string;
+  data_fim: string | null;
+  gerado_ate: string | null;
+  ativo: boolean;
+  criado_em?: string;
+};
+
+export type ItemKind = "unica" | "semanal" | "habito" | "mensal";
 
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =
@@ -90,4 +107,13 @@ export type InterpretedItem =
       meta_semanal: number;
       data_fim?: string | null;
       etiqueta?: string | null;
+    }
+  | {
+      titulo: string;
+      tipo: "mensal";
+      dia_do_mes: number;
+      data_fim?: string | null;
+      etiqueta?: string | null;
+      valor?: number | null;
+      fluxo?: TipoValor | null;
     };

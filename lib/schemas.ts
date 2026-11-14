@@ -18,10 +18,11 @@ export const interpretRequestSchema = z.object({
 const rawItemSchema = z
   .object({
     titulo: z.string().trim().min(1).max(200),
-    tipo: z.enum(["unica", "semanal", "habito"]),
+    tipo: z.enum(["unica", "semanal", "habito", "mensal"]),
     data: isoDate.nullish(),
     dias_da_semana: z.array(z.number().int().min(0).max(6)).nullish(),
     meta_semanal: z.unknown().nullish(),
+    dia_do_mes: z.unknown().nullish(),
     data_inicio: isoDate.nullish(),
     data_fim: isoDate.nullish(),
     etiqueta: z.unknown().nullish(),
@@ -102,6 +103,21 @@ function parseMetaSemanal(v: unknown): number | null {
   return rounded;
 }
 
+function parseDiaDoMes(v: unknown): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  const num =
+    typeof v === "number"
+      ? v
+      : typeof v === "string"
+        ? Number(v.trim())
+        : NaN;
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  if (rounded > 31) return 31;
+  if (rounded < 1) return 1;
+  return rounded;
+}
+
 /** Normaliza um item bruto. Retorna null quando faltam campos obrigatórios. */
 function normalizeItem(
   raw: z.infer<typeof rawItemSchema>,
@@ -118,6 +134,31 @@ function normalizeItem(
       titulo: raw.titulo,
       tipo: "unica",
       data: raw.data,
+      etiqueta: matchedEtiqueta,
+      valor: validatedValor,
+      fluxo: validatedFluxo,
+    };
+  }
+
+  if (raw.tipo === "mensal") {
+    const dia = parseDiaDoMes(raw.dia_do_mes);
+    if (dia !== null) {
+      if (raw.data_fim && raw.data_fim < today) return null;
+      return {
+        titulo: raw.titulo,
+        tipo: "mensal",
+        dia_do_mes: dia,
+        data_fim: raw.data_fim ?? null,
+        etiqueta: matchedEtiqueta,
+        valor: validatedValor,
+        fluxo: validatedFluxo,
+      };
+    }
+    // Sem dia válido em item "mensal": converte para "unica" como antes.
+    return {
+      titulo: raw.titulo,
+      tipo: "unica",
+      data: raw.data ?? today,
       etiqueta: matchedEtiqueta,
       valor: validatedValor,
       fluxo: validatedFluxo,

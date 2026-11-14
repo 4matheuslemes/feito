@@ -84,6 +84,16 @@ export async function POST(request: Request) {
         }
         continue;
       }
+      if (item.tipo === "mensal") {
+        item.dia_do_mes = Math.max(1, Math.min(31, Math.round(item.dia_do_mes)));
+        if (item.data_fim && item.data_fim < hoje) {
+          return fail(
+            "A data final da conta mensal deve ser igual ou posterior a hoje.",
+            422,
+          );
+        }
+        continue;
+      }
       if (item.tipo !== "semanal") continue;
       const total = generateWeeklyDates(
         item.data_inicio,

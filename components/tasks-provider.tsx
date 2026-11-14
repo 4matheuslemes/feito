@@ -11,11 +11,23 @@ import {
   useRef,
 } from "react";
 import { useToast } from "@/components/toast";
-import { todayISO } from "@/lib/dates";
+import { addDaysISO, todayISO } from "@/lib/dates";
 import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
 import { CORES_ETIQUETA, mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
+import {
+  horizonte,
+  mapRecorrenciaRow,
+  ocorrenciasMensais,
+} from "@/lib/recurrence";
 import { createClient } from "@/lib/supabase/client";
-import type { Etiqueta, Habito, Plan, RegistroHabito, Task } from "@/lib/types";
+import type {
+  Etiqueta,
+  Habito,
+  Plan,
+  Recorrencia,
+  RegistroHabito,
+  Task,
+} from "@/lib/types";
 
 export type StoreStatus = "loading" | "ready" | "error";
 
@@ -32,18 +44,26 @@ export type EtiquetaEdit = Partial<EtiquetaInput>;
 /** Campos editáveis de um hábito. */
 export type HabitoInput = Omit<Habito, "id" | "criado_em">;
 export type HabitoEdit = Partial<HabitoInput>;
+/** Campos editáveis de uma recorrência (conta mensal). */
+export type RecorrenciaInput = Omit<
+  Recorrencia,
+  "id" | "gerado_ate" | "criado_em"
+>;
+export type RecorrenciaEdit = Partial<Omit<Recorrencia, "id" | "criado_em">>;
 
 const PAGE_SIZE = 1000;
 const TASK_COLUMNS =
-  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, valor, tipo";
+  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, recorrencia_id, valor, tipo";
 const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
 const ETIQUETA_COLUMNS = "id, nome, cor, icone";
 const HABITO_COLUMNS =
   "id, titulo, meta_semanal, data_inicio, data_fim, etiqueta_id, ativo, criado_em";
 const REGISTRO_COLUMNS = "id, habito_id, data";
+const RECORRENCIA_COLUMNS =
+  "id, titulo, dia_do_mes, valor, tipo, plano_id, etiqueta_id, data_inicio, data_fim, gerado_ate, ativo, criado_em";
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 4;
+const SNAPSHOT_VERSION = 5;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -64,6 +84,9 @@ const HABITO_ADD_ERROR = "Não foi possível criar o hábito. Tente de novo.";
 const HABITO_EDIT_ERROR = "Não foi possível salvar o hábito. A alteração foi desfeita.";
 const HABITO_DELETE_ERROR = "Não foi possível excluir o hábito. Ele foi restaurado.";
 const REGISTRO_TOGGLE_ERROR = "Não foi possível registrar o hábito. A alteração foi desfeita.";
+const RECORRENCIA_ADD_ERROR = "Não foi possível criar a conta mensal. Tente de novo.";
+const RECORRENCIA_EDIT_ERROR = "Não foi possível salvar a conta mensal. A alteração foi desfeita.";
+const RECORRENCIA_DELETE_ERROR = "Não foi possível excluir a conta mensal. Ela foi restaurada.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -112,6 +135,15 @@ function compareRegistros(a: RegistroHabito, b: RegistroHabito): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/** Recorrências: ativas primeiro, depois dia do mês, título e id. */
+function compareRecorrencias(a: Recorrencia, b: Recorrencia): number {
+  if (a.ativo !== b.ativo) return a.ativo ? -1 : 1;
+  if (a.dia_do_mes !== b.dia_do_mes) return a.dia_do_mes - b.dia_do_mes;
+  const byTitle = collator.compare(a.titulo, b.titulo);
+  if (byTitle !== 0) return byTitle;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 function sameTask(a: Task, b: Task): boolean {
   return (
     a.id === b.id &&
@@ -123,6 +155,7 @@ function sameTask(a: Task, b: Task): boolean {
     a.criado_em === b.criado_em &&
     a.plano_id === b.plano_id &&
     a.etiqueta_id === b.etiqueta_id &&
+    (a.recorrencia_id ?? null) === (b.recorrencia_id ?? null) &&
     a.valor === b.valor &&
     a.tipo === b.tipo
   );
@@ -163,6 +196,22 @@ function sameRegistro(a: RegistroHabito, b: RegistroHabito): boolean {
   return a.id === b.id && a.habito_id === b.habito_id && a.data === b.data;
 }
 
+function sameRecorrencia(a: Recorrencia, b: Recorrencia): boolean {
+  return (
+    a.id === b.id &&
+    a.titulo === b.titulo &&
+    a.dia_do_mes === b.dia_do_mes &&
+    a.valor === b.valor &&
+    a.tipo === b.tipo &&
+    a.plano_id === b.plano_id &&
+    a.etiqueta_id === b.etiqueta_id &&
+    a.data_inicio === b.data_inicio &&
+    a.data_fim === b.data_fim &&
+    a.gerado_ate === b.gerado_ate &&
+    a.ativo === b.ativo
+  );
+}
+
 function sameList<T>(a: T[], b: T[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -186,6 +235,7 @@ type State = {
   etiquetas: Etiqueta[];
   habitos: Habito[];
   registros: RegistroHabito[];
+  recorrencias: Recorrencia[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -200,6 +250,7 @@ type Action =
       etiquetas: Etiqueta[];
       habitos: Habito[];
       registros: RegistroHabito[];
+      recorrencias: Recorrencia[];
     }
   | { type: "reset" }
   | { type: "loading" }
@@ -211,6 +262,7 @@ type Action =
       etiquetas: Etiqueta[];
       habitos: Habito[];
       registros: RegistroHabito[];
+      recorrencias: Recorrencia[];
       locked: ReadonlySet<string>;
     }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
@@ -219,7 +271,12 @@ type Action =
   | { type: "addPlan"; plan: Plan }
   | { type: "updatePlan"; id: string; changes: Partial<Plan>; guard?: Partial<Plan> }
   | { type: "removePlan"; id: string }
-  | { type: "restorePlan"; plan: Plan; taskIds: ReadonlySet<string> }
+  | {
+      type: "restorePlan";
+      plan: Plan;
+      taskIds: ReadonlySet<string>;
+      recorrenciaIds: ReadonlySet<string>;
+    }
   | { type: "addEtiqueta"; etiqueta: Etiqueta }
   | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
   | { type: "removeEtiqueta"; id: string }
@@ -228,6 +285,7 @@ type Action =
       etiqueta: Etiqueta;
       taskIds: ReadonlySet<string>;
       habitoIds: ReadonlySet<string>;
+      recorrenciaIds: ReadonlySet<string>;
     }
   | { type: "addHabito"; habito: Habito }
   | { type: "updateHabito"; id: string; changes: Partial<Habito>; guard?: Partial<Habito> }
@@ -235,7 +293,27 @@ type Action =
   | { type: "restoreHabito"; habito: Habito; registros: RegistroHabito[] }
   | { type: "addRegistro"; registro: RegistroHabito }
   | { type: "removeRegistrosDia"; habitoId: string; dataISO: string }
-  | { type: "restoreRegistros"; registros: RegistroHabito[] };
+  | { type: "restoreRegistros"; registros: RegistroHabito[] }
+  | { type: "addRecorrencia"; recorrencia: Recorrencia }
+  | {
+      type: "updateRecorrencia";
+      id: string;
+      changes: Partial<Recorrencia>;
+      guard?: Partial<Recorrencia>;
+      taskChanges?: TaskEdit;
+      removeFuturePendingFrom?: string;
+    }
+  | {
+      type: "removeRecorrencia";
+      id: string;
+      removeFutureFrom?: string;
+    }
+  | {
+      type: "restoreRecorrencia";
+      recorrencia: Recorrencia;
+      restoredTasks: Task[];
+      linkedTaskIds: ReadonlySet<string>;
+    };
 
 const INITIAL_STATE: State = {
   tasks: [],
@@ -243,6 +321,7 @@ const INITIAL_STATE: State = {
   etiquetas: [],
   habitos: [],
   registros: [],
+  recorrencias: [],
   status: "loading",
   today: null,
 };
@@ -298,6 +377,7 @@ function reducer(state: State, action: Action): State {
             etiquetas: action.etiquetas,
             habitos: action.habitos,
             registros: action.registros,
+            recorrencias: action.recorrencias,
             status: "ready",
           };
     case "reset":
@@ -331,14 +411,31 @@ function reducer(state: State, action: Action): State {
         sameRegistro,
         compareRegistros,
       );
+      const recorrencias = mergeById(
+        state.recorrencias,
+        action.recorrencias,
+        action.locked,
+        sameRecorrencia,
+        compareRecorrencias,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
         etiquetas === state.etiquetas &&
         habitos === state.habitos &&
-        registros === state.registros
+        registros === state.registros &&
+        recorrencias === state.recorrencias
         ? state
-        : { ...state, tasks, plans, etiquetas, habitos, registros, status: "ready" };
+        : {
+            ...state,
+            tasks,
+            plans,
+            etiquetas,
+            habitos,
+            registros,
+            recorrencias,
+            status: "ready",
+          };
     }
     case "update": {
       const target = state.tasks.find((task) => task.id === action.id);
@@ -384,12 +481,15 @@ function reducer(state: State, action: Action): State {
       return { ...state, plans };
     }
     case "removePlan": {
-      // Os itens ficam, só perdem o vínculo (o banco faz o mesmo).
+      // Os itens e recorrências ficam, só perdem o vínculo (o banco faz o mesmo).
       const plans = state.plans.filter((plan) => plan.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.plano_id === action.id ? { ...task, plano_id: null } : task,
       );
-      return { ...state, plans, tasks };
+      const recorrencias = state.recorrencias.map((rec) =>
+        rec.plano_id === action.id ? { ...rec, plano_id: null } : rec,
+      );
+      return { ...state, plans, tasks, recorrencias };
     }
     case "restorePlan": {
       const plans = [
@@ -401,7 +501,12 @@ function reducer(state: State, action: Action): State {
           ? { ...task, plano_id: action.plan.id }
           : task,
       );
-      return { ...state, plans, tasks };
+      const recorrencias = state.recorrencias.map((rec) =>
+        action.recorrenciaIds.has(rec.id) && rec.plano_id === null
+          ? { ...rec, plano_id: action.plan.id }
+          : rec,
+      );
+      return { ...state, plans, tasks, recorrencias };
     }
     case "addEtiqueta": {
       const etiquetas = [
@@ -422,7 +527,7 @@ function reducer(state: State, action: Action): State {
       return { ...state, etiquetas };
     }
     case "removeEtiqueta": {
-      // Os itens e hábitos ficam, só perdem a etiqueta (o banco zera etiqueta_id).
+      // Os itens, hábitos e recorrências ficam, só perdem a etiqueta (o banco zera etiqueta_id).
       const etiquetas = state.etiquetas.filter((item) => item.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.etiqueta_id === action.id ? { ...task, etiqueta_id: null } : task,
@@ -430,7 +535,10 @@ function reducer(state: State, action: Action): State {
       const habitos = state.habitos.map((habito) =>
         habito.etiqueta_id === action.id ? { ...habito, etiqueta_id: null } : habito,
       );
-      return { ...state, etiquetas, tasks, habitos };
+      const recorrencias = state.recorrencias.map((rec) =>
+        rec.etiqueta_id === action.id ? { ...rec, etiqueta_id: null } : rec,
+      );
+      return { ...state, etiquetas, tasks, habitos, recorrencias };
     }
     case "restoreEtiqueta": {
       const etiquetas = [
@@ -447,7 +555,12 @@ function reducer(state: State, action: Action): State {
           ? { ...habito, etiqueta_id: action.etiqueta.id }
           : habito,
       );
-      return { ...state, etiquetas, tasks, habitos };
+      const recorrencias = state.recorrencias.map((rec) =>
+        action.recorrenciaIds.has(rec.id) && rec.etiqueta_id === null
+          ? { ...rec, etiqueta_id: action.etiqueta.id }
+          : rec,
+      );
+      return { ...state, etiquetas, tasks, habitos, recorrencias };
     }
     case "addHabito": {
       const habitos = [
@@ -516,6 +629,107 @@ function reducer(state: State, action: Action): State {
       ].sort(compareRegistros);
       return { ...state, registros };
     }
+    case "addRecorrencia": {
+      const recorrencias = [
+        ...state.recorrencias.filter((item) => item.id !== action.recorrencia.id),
+        action.recorrencia,
+      ].sort(compareRecorrencias);
+      return { ...state, recorrencias };
+    }
+    case "updateRecorrencia": {
+      const target = state.recorrencias.find((item) => item.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      const recorrencias = sameRecorrencia(updated, target)
+        ? state.recorrencias
+        : state.recorrencias
+            .map((item) => (item === target ? updated : item))
+            .sort(compareRecorrencias);
+
+      let tasks = state.tasks;
+      if (action.removeFuturePendingFrom) {
+        const fromISO = action.removeFuturePendingFrom;
+        tasks = tasks.filter(
+          (task) =>
+            !(
+              task.recorrencia_id === action.id &&
+              task.data >= fromISO &&
+              !task.feito
+            ),
+        );
+      } else if (
+        action.taskChanges &&
+        Object.keys(action.taskChanges).length > 0 &&
+        state.today
+      ) {
+        const today = state.today;
+        const patch = action.taskChanges;
+        let changed = false;
+        const mapped = tasks.map((task) => {
+          if (
+            task.recorrencia_id === action.id &&
+            task.data >= today &&
+            !task.feito
+          ) {
+            const nextTask = { ...task, ...patch };
+            if (!sameTask(nextTask, task)) {
+              changed = true;
+              return nextTask;
+            }
+          }
+          return task;
+        });
+        if (changed) {
+          tasks = [...mapped].sort(compareTasks);
+        }
+      }
+
+      return recorrencias === state.recorrencias && tasks === state.tasks
+        ? state
+        : { ...state, recorrencias, tasks };
+    }
+    case "removeRecorrencia": {
+      const recorrencias = state.recorrencias.filter(
+        (item) => item.id !== action.id,
+      );
+      const fromISO = action.removeFutureFrom;
+      const tasks = state.tasks
+        .filter(
+          (task) =>
+            !(
+              fromISO &&
+              task.recorrencia_id === action.id &&
+              task.data >= fromISO &&
+              !task.feito
+            ),
+        )
+        .map((task) =>
+          task.recorrencia_id === action.id
+            ? { ...task, recorrencia_id: null }
+            : task,
+        );
+      return { ...state, recorrencias, tasks };
+    }
+    case "restoreRecorrencia": {
+      const recorrencias = [
+        ...state.recorrencias.filter((item) => item.id !== action.recorrencia.id),
+        action.recorrencia,
+      ].sort(compareRecorrencias);
+      const restoredIds = new Set(action.restoredTasks.map((t) => t.id));
+      const tasks = [
+        ...state.tasks
+          .filter((task) => !restoredIds.has(task.id))
+          .map((task) =>
+            action.linkedTaskIds.has(task.id) &&
+            (task.recorrencia_id === null || task.recorrencia_id === undefined)
+              ? { ...task, recorrencia_id: action.recorrencia.id }
+              : task,
+          ),
+        ...action.restoredTasks,
+      ].sort(compareTasks);
+      return { ...state, recorrencias, tasks };
+    }
   }
 }
 
@@ -575,6 +789,9 @@ function isTaskLike(value: unknown): value is Task {
     typeof row.feito === "boolean" &&
     (row.plano_id === null || typeof row.plano_id === "string") &&
     (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
+    (row.recorrencia_id === undefined ||
+      row.recorrencia_id === null ||
+      typeof row.recorrencia_id === "string") &&
     (row.valor === null || typeof row.valor === "number") &&
     (row.tipo === null || row.tipo === "entrada" || row.tipo === "saida")
   );
@@ -628,12 +845,31 @@ function isRegistroLike(value: unknown): value is RegistroHabito {
   );
 }
 
+function isRecorrenciaLike(value: unknown): value is Recorrencia {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.titulo === "string" &&
+    typeof row.dia_do_mes === "number" &&
+    (row.valor === null || typeof row.valor === "number") &&
+    (row.tipo === null || row.tipo === "entrada" || row.tipo === "saida") &&
+    (row.plano_id === null || typeof row.plano_id === "string") &&
+    (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
+    typeof row.data_inicio === "string" &&
+    (row.data_fim === null || typeof row.data_fim === "string") &&
+    (row.gerado_ate === null || typeof row.gerado_ate === "string") &&
+    typeof row.ativo === "boolean"
+  );
+}
+
 type Snapshot = {
   tasks: Task[];
   plans: Plan[];
   etiquetas: Etiqueta[];
   habitos: Habito[];
   registros: RegistroHabito[];
+  recorrencias: Recorrencia[];
 };
 
 function readSnapshot(userId: string): Snapshot | null {
@@ -647,6 +883,7 @@ function readSnapshot(userId: string): Snapshot | null {
       etiquetas?: unknown;
       habitos?: unknown;
       registros?: unknown;
+      recorrencias?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
@@ -654,12 +891,14 @@ function readSnapshot(userId: string): Snapshot | null {
     if (!Array.isArray(parsed.etiquetas) || !parsed.etiquetas.every(isEtiquetaLike)) return null;
     if (!Array.isArray(parsed.habitos) || !parsed.habitos.every(isHabitoLike)) return null;
     if (!Array.isArray(parsed.registros) || !parsed.registros.every(isRegistroLike)) return null;
+    if (!Array.isArray(parsed.recorrencias) || !parsed.recorrencias.every(isRecorrenciaLike)) return null;
     return {
       tasks: parsed.tasks,
       plans: parsed.plans,
       etiquetas: parsed.etiquetas,
       habitos: parsed.habitos,
       registros: parsed.registros,
+      recorrencias: parsed.recorrencias,
     };
   } catch {
     return null;
@@ -676,6 +915,7 @@ function writeSnapshot(userId: string, snapshot: Snapshot): void {
       etiquetas: snapshot.etiquetas,
       habitos: snapshot.habitos,
       registros: snapshot.registros,
+      recorrencias: snapshot.recorrencias,
     }),
   );
 }
@@ -752,6 +992,16 @@ async function fetchAllRegistrosHabito(): Promise<RegistroHabito[] | null> {
   return [...byId.values()];
 }
 
+/** Consulta única com todas as contas mensais (recorrências) do usuário. */
+async function fetchAllRecorrencias(): Promise<Recorrencia[] | null> {
+  const { data, error } = await createClient()
+    .from("recorrencias")
+    .select(RECORRENCIA_COLUMNS)
+    .order("dia_do_mes", { ascending: true });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapRecorrenciaRow);
+}
+
 /* ------------------------------ Contextos ----------------------------- */
 
 type StateValue = {
@@ -760,6 +1010,7 @@ type StateValue = {
   etiquetas: Etiqueta[];
   habitos: Habito[];
   registros: RegistroHabito[];
+  recorrencias: Recorrencia[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -781,6 +1032,13 @@ type ActionsValue = {
   updateHabito: (id: string, changes: HabitoEdit) => void;
   removeHabito: (id: string) => void;
   toggleRegistro: (habitoId: string, dataISO: string) => void;
+  addRecorrencia: (input: RecorrenciaInput) => void;
+  updateRecorrencia: (id: string, changes: RecorrenciaEdit) => void;
+  removeRecorrencia: (
+    id: string,
+    options?: { removeFutureTasks?: boolean },
+  ) => void;
+  toggleRecorrencia: (id: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -813,6 +1071,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
   const touchedRef = useRef(new Map<string, number>());
   const chainsRef = useRef(new Map<string, Promise<void>>());
   const inFlightRef = useRef<Promise<boolean> | null>(null);
+  const generatingPromiseRef = useRef<Promise<void> | null>(null);
+  const rerunGenerationRef = useRef(false);
   const lastFetchRef = useRef(0);
   const lastWrittenRef = useRef<Snapshot | null>(null);
 
@@ -860,6 +1120,124 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  /* ---- Geração de contas mensais (idempotente, trava única) ---- */
+
+  const generateRecorrencias = useCallback((): Promise<void> => {
+    if (generatingPromiseRef.current) {
+      rerunGenerationRef.current = true;
+      return generatingPromiseRef.current;
+    }
+
+    const runPass = async () => {
+      try {
+        const forUser = userIdRef.current;
+        const today = stateRef.current.today || todayISO();
+        const limitISO = horizonte(today);
+        const candidates = stateRef.current.recorrencias.filter(
+          (r) =>
+            r.ativo &&
+            !pendingRef.current.has(r.id) &&
+            (r.gerado_ate === null || r.gerado_ate < limitISO),
+        );
+        if (candidates.length === 0) return;
+
+        const supabase = createClient();
+        let userId = forUser;
+        if (!userId) {
+          const { data } = await supabase.auth.getSession();
+          userId = data.session?.user?.id ?? null;
+        }
+        if (!userId) return;
+
+        for (const candidate of candidates) {
+          if (userIdRef.current && userIdRef.current !== forUser) return;
+          if (pendingRef.current.has(candidate.id)) continue;
+          const regra = stateRef.current.recorrencias.find(
+            (r) => r.id === candidate.id,
+          );
+          if (!regra || !regra.ativo) continue;
+          if (regra.gerado_ate !== null && regra.gerado_ate >= limitISO) continue;
+
+          const desdeISO = regra.gerado_ate
+            ? addDaysISO(regra.gerado_ate, 1)
+            : regra.data_inicio;
+
+          const datas =
+            desdeISO <= limitISO
+              ? ocorrenciasMensais(regra, desdeISO, limitISO)
+              : [];
+
+          if (datas.length > 0) {
+            const rowsToInsert = datas.map((data) => ({
+              user_id: userId,
+              titulo: regra.titulo,
+              data,
+              feito: false,
+              valor: regra.valor,
+              tipo: regra.tipo,
+              plano_id: regra.plano_id,
+              etiqueta_id: regra.etiqueta_id,
+              recorrencia_id: regra.id,
+            }));
+
+            const { error: upsertError } = await supabase
+              .from("tarefas")
+              .upsert(rowsToInsert, {
+                onConflict: "recorrencia_id,data",
+                ignoreDuplicates: true,
+              });
+            if (upsertError) continue;
+
+            const { data: fetchedRows, error: fetchError } = await supabase
+              .from("tarefas")
+              .select(TASK_COLUMNS)
+              .eq("recorrencia_id", regra.id)
+              .gte("data", desdeISO)
+              .lte("data", limitISO);
+            if (fetchError) continue;
+
+            if (fetchedRows && fetchedRows.length > 0) {
+              const mapped = fetchedRows.map((row) =>
+                mapTaskRow(row as Record<string, unknown>),
+              );
+              touch(mapped.map((t) => t.id));
+              dispatch({ type: "add", tasks: mapped });
+            }
+          }
+
+          const { error: updateError } = await supabase
+            .from("recorrencias")
+            .update({ gerado_ate: limitISO })
+            .eq("id", regra.id);
+          if (!updateError) {
+            touch([regra.id]);
+            dispatch({
+              type: "updateRecorrencia",
+              id: regra.id,
+              changes: { gerado_ate: limitISO },
+            });
+          }
+        }
+      } catch {
+        // Silencioso em erro de rede: tenta na próxima abertura.
+      }
+    };
+
+    const run = (async () => {
+      do {
+        rerunGenerationRef.current = false;
+        await runPass();
+      } while (rerunGenerationRef.current);
+    })().finally(() => {
+      if (generatingPromiseRef.current === run) {
+        generatingPromiseRef.current = null;
+      }
+    });
+
+    generatingPromiseRef.current = run;
+    return run;
+  }, [touch]);
+
   /* ---- Carga e revalidação ---- */
 
   const revalidate = useCallback((): Promise<boolean> => {
@@ -873,24 +1251,35 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       let etiquetas: Etiqueta[] | null = null;
       let habitos: Habito[] | null = null;
       let registros: RegistroHabito[] | null = null;
+      let recorrencias: Recorrencia[] | null = null;
       try {
-        [tasks, plans, etiquetas, habitos, registros] = await Promise.all([
-          fetchAllTasks(),
-          fetchAllPlans(),
-          fetchAllEtiquetas(),
-          fetchAllHabitos(),
-          fetchAllRegistrosHabito(),
-        ]);
+        [tasks, plans, etiquetas, habitos, registros, recorrencias] =
+          await Promise.all([
+            fetchAllTasks(),
+            fetchAllPlans(),
+            fetchAllEtiquetas(),
+            fetchAllHabitos(),
+            fetchAllRegistrosHabito(),
+            fetchAllRecorrencias(),
+          ]);
       } catch {
         tasks = null;
         plans = null;
         etiquetas = null;
         habitos = null;
         registros = null;
+        recorrencias = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
-      if (!tasks || !plans || !etiquetas || !habitos || !registros) {
+      if (
+        !tasks ||
+        !plans ||
+        !etiquetas ||
+        !habitos ||
+        !registros ||
+        !recorrencias
+      ) {
         dispatch({ type: "failed" });
         return false;
       }
@@ -901,7 +1290,19 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         if (at >= startedAt) locked.add(id);
         else touchedRef.current.delete(id);
       }
-      dispatch({ type: "merge", tasks, plans, etiquetas, habitos, registros, locked });
+      dispatch({
+        type: "merge",
+        tasks,
+        plans,
+        etiquetas,
+        habitos,
+        registros,
+        recorrencias,
+        locked,
+      });
+      setTimeout(() => {
+        void generateRecorrencias();
+      }, 0);
       return true;
     })().finally(() => {
       if (inFlightRef.current === run) inFlightRef.current = null;
@@ -909,7 +1310,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     inFlightRef.current = run;
     return run;
-  }, []);
+  }, [generateRecorrencias]);
 
   const refetch = useCallback((): Promise<boolean> => {
     dispatch({ type: "loading" });
@@ -935,6 +1336,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       etiquetas: snapshot.etiquetas,
       habitos: snapshot.habitos,
       registros: snapshot.registros,
+      recorrencias: snapshot.recorrencias,
     });
   }, []);
 
@@ -945,6 +1347,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     function resetStore() {
       inFlightRef.current = null;
+      generatingPromiseRef.current = null;
+      rerunGenerationRef.current = false;
       pendingRef.current.clear();
       pendingToggleRegistrosRef.current.clear();
       touchedRef.current.clear();
@@ -974,6 +1378,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             etiquetas: snapshot.etiquetas,
             habitos: snapshot.habitos,
             registros: snapshot.registros,
+            recorrencias: snapshot.recorrencias,
           });
         }
       }
@@ -1013,7 +1418,15 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
     function persistNow() {
       const id = userIdRef.current;
-      const { tasks, plans, etiquetas, habitos, registros, status } = stateRef.current;
+      const {
+        tasks,
+        plans,
+        etiquetas,
+        habitos,
+        registros,
+        recorrencias,
+        status,
+      } = stateRef.current;
       const last = lastWrittenRef.current;
       if (!id || status !== "ready") return;
       if (
@@ -1022,12 +1435,27 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.plans === plans &&
         last.etiquetas === etiquetas &&
         last.habitos === habitos &&
-        last.registros === registros
+        last.registros === registros &&
+        last.recorrencias === recorrencias
       ) {
         return;
       }
-      lastWrittenRef.current = { tasks, plans, etiquetas, habitos, registros };
-      writeSnapshot(id, { tasks, plans, etiquetas, habitos, registros });
+      lastWrittenRef.current = {
+        tasks,
+        plans,
+        etiquetas,
+        habitos,
+        registros,
+        recorrencias,
+      };
+      writeSnapshot(id, {
+        tasks,
+        plans,
+        etiquetas,
+        habitos,
+        registros,
+        recorrencias,
+      });
     }
 
     function onHide() {
@@ -1061,7 +1489,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.plans === state.plans &&
         last.etiquetas === state.etiquetas &&
         last.habitos === state.habitos &&
-        last.registros === state.registros
+        last.registros === state.registros &&
+        last.recorrencias === state.recorrencias
       ) {
         return;
       }
@@ -1071,6 +1500,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         etiquetas: state.etiquetas,
         habitos: state.habitos,
         registros: state.registros,
+        recorrencias: state.recorrencias,
       };
       writeSnapshot(id, {
         tasks: state.tasks,
@@ -1078,6 +1508,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         etiquetas: state.etiquetas,
         habitos: state.habitos,
         registros: state.registros,
+        recorrencias: state.recorrencias,
       });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -1297,8 +1728,11 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const taskIds = stateRef.current.tasks
         .filter((task) => task.plano_id === id)
         .map((task) => task.id);
+      const recorrenciaIds = stateRef.current.recorrencias
+        .filter((rec) => rec.plano_id === id)
+        .map((rec) => rec.id);
 
-      beginMutation([id, ...taskIds]);
+      beginMutation([id, ...taskIds, ...recorrenciaIds]);
       dispatch({ type: "removePlan", id });
 
       void (async () => {
@@ -1309,9 +1743,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds]);
+        endMutation([id, ...taskIds, ...recorrenciaIds]);
         if (!ok) {
-          dispatch({ type: "restorePlan", plan, taskIds: new Set(taskIds) });
+          dispatch({
+            type: "restorePlan",
+            plan,
+            taskIds: new Set(taskIds),
+            recorrenciaIds: new Set(recorrenciaIds),
+          });
           showToast(PLAN_DELETE_ERROR);
         }
       })();
@@ -1404,8 +1843,11 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const habitoIds = stateRef.current.habitos
         .filter((habito) => habito.etiqueta_id === id)
         .map((habito) => habito.id);
+      const recorrenciaIds = stateRef.current.recorrencias
+        .filter((rec) => rec.etiqueta_id === id)
+        .map((rec) => rec.id);
 
-      beginMutation([id, ...taskIds, ...habitoIds]);
+      beginMutation([id, ...taskIds, ...habitoIds, ...recorrenciaIds]);
       dispatch({ type: "removeEtiqueta", id });
 
       void (async () => {
@@ -1419,13 +1861,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds, ...habitoIds]);
+        endMutation([id, ...taskIds, ...habitoIds, ...recorrenciaIds]);
         if (!ok) {
           dispatch({
             type: "restoreEtiqueta",
             etiqueta,
             taskIds: new Set(taskIds),
             habitoIds: new Set(habitoIds),
+            recorrenciaIds: new Set(recorrenciaIds),
           });
           showToast(ETIQUETA_DELETE_ERROR);
         }
@@ -1635,6 +2078,298 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [beginMutation, endMutation, showToast],
   );
 
+  const addRecorrencia = useCallback(
+    (input: RecorrenciaInput) => {
+      const id = crypto.randomUUID();
+      const criado_em = new Date().toISOString();
+      const recorrencia: Recorrencia = {
+        id,
+        criado_em,
+        gerado_ate: null,
+        ...input,
+      };
+      beginMutation([id]);
+      dispatch({ type: "addRecorrencia", recorrencia });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let userId = userIdRef.current;
+          if (!userId) {
+            const { data } = await supabase.auth.getSession();
+            userId = data.session?.user?.id ?? null;
+          }
+          if (userId) {
+            const { error } = await supabase
+              .from("recorrencias")
+              .insert({ id, user_id: userId, gerado_ate: null, ...input });
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "removeRecorrencia", id });
+          showToast(RECORRENCIA_ADD_ERROR);
+        } else if (recorrencia.ativo) {
+          void generateRecorrencias();
+        }
+      })();
+    },
+    [beginMutation, endMutation, generateRecorrencias, showToast],
+  );
+
+  const updateRecorrencia = useCallback(
+    (id: string, changes: RecorrenciaEdit) => {
+      const current = stateRef.current.recorrencias.find(
+        (item) => item.id === id,
+      );
+      if (!current) return;
+      const keys = Object.keys(changes) as (keyof RecorrenciaEdit)[];
+      if (keys.length === 0) return;
+
+      const today = stateRef.current.today || todayISO();
+      const scheduleChanged =
+        (changes.dia_do_mes !== undefined &&
+          changes.dia_do_mes !== current.dia_do_mes) ||
+        (changes.data_inicio !== undefined &&
+          changes.data_inicio !== current.data_inicio) ||
+        (changes.data_fim !== undefined &&
+          changes.data_fim !== current.data_fim);
+
+      const metaChanges: TaskEdit = {};
+      if (changes.titulo !== undefined && changes.titulo !== current.titulo) {
+        metaChanges.titulo = changes.titulo;
+      }
+      if (changes.valor !== undefined && changes.valor !== current.valor) {
+        metaChanges.valor = changes.valor;
+      }
+      if (changes.tipo !== undefined && changes.tipo !== current.tipo) {
+        metaChanges.tipo = changes.tipo;
+      }
+      if (
+        changes.plano_id !== undefined &&
+        changes.plano_id !== current.plano_id
+      ) {
+        metaChanges.plano_id = changes.plano_id;
+      }
+      if (
+        changes.etiqueta_id !== undefined &&
+        changes.etiqueta_id !== current.etiqueta_id
+      ) {
+        metaChanges.etiqueta_id = changes.etiqueta_id;
+      }
+
+      const futurePendingTasks = stateRef.current.tasks.filter(
+        (t) => t.recorrencia_id === id && !t.feito && t.data >= today,
+      );
+      const futureTaskIds = futurePendingTasks.map((t) => t.id);
+
+      if (scheduleChanged) {
+        const nextDataInicio = changes.data_inicio ?? current.data_inicio;
+        const baseDate = nextDataInicio > today ? nextDataInicio : today;
+        const resetGeradoAte = addDaysISO(baseDate, -1);
+        const fullChanges: RecorrenciaEdit = {
+          ...changes,
+          gerado_ate: resetGeradoAte,
+        };
+        const fullKeys = Object.keys(fullChanges) as (keyof RecorrenciaEdit)[];
+        const previous = Object.fromEntries(
+          fullKeys.map((key) => [key, current[key]]),
+        ) as RecorrenciaEdit;
+
+        beginMutation([id, ...futureTaskIds]);
+        dispatch({ type: "updateRecorrencia", id, changes: fullChanges });
+        if (futureTaskIds.length > 0) {
+          dispatch({ type: "remove", ids: new Set(futureTaskIds) });
+        }
+
+        enqueue(id, async () => {
+          let ok = false;
+          try {
+            const supabase = createClient();
+            const { error: delError } = await supabase
+              .from("tarefas")
+              .delete()
+              .eq("recorrencia_id", id)
+              .eq("feito", false)
+              .gte("data", today);
+            if (!delError) {
+              const { data, error: recError } = await supabase
+                .from("recorrencias")
+                .update(fullChanges)
+                .eq("id", id)
+                .select("id");
+              ok = !recError && !!data && data.length > 0;
+            }
+          } catch {
+            ok = false;
+          }
+          endMutation([id, ...futureTaskIds]);
+          if (!ok) {
+            dispatch({
+              type: "updateRecorrencia",
+              id,
+              changes: previous,
+              guard: fullChanges,
+            });
+            if (futurePendingTasks.length > 0) {
+              dispatch({ type: "add", tasks: futurePendingTasks });
+            }
+            showToast(RECORRENCIA_EDIT_ERROR);
+          } else if (changes.ativo ?? current.ativo) {
+            void generateRecorrencias();
+          }
+        });
+      } else {
+        const previous = Object.fromEntries(
+          keys.map((key) => [key, current[key]]),
+        ) as RecorrenciaEdit;
+        const hasMetaChanges = Object.keys(metaChanges).length > 0;
+        const affectedIds = hasMetaChanges ? [id, ...futureTaskIds] : [id];
+
+        beginMutation(affectedIds);
+        dispatch({ type: "updateRecorrencia", id, changes });
+        if (hasMetaChanges) {
+          for (const task of futurePendingTasks) {
+            dispatch({ type: "update", id: task.id, changes: metaChanges });
+          }
+        }
+
+        enqueue(id, async () => {
+          let ok = false;
+          try {
+            const supabase = createClient();
+            const { data, error: recError } = await supabase
+              .from("recorrencias")
+              .update(changes)
+              .eq("id", id)
+              .select("id");
+            ok = !recError && !!data && data.length > 0;
+            if (ok && hasMetaChanges) {
+              const { error: taskError } = await supabase
+                .from("tarefas")
+                .update(metaChanges)
+                .eq("recorrencia_id", id)
+                .eq("feito", false)
+                .gte("data", today);
+              ok = !taskError;
+            }
+          } catch {
+            ok = false;
+          }
+          endMutation(affectedIds);
+          if (!ok) {
+            dispatch({
+              type: "updateRecorrencia",
+              id,
+              changes: previous,
+              guard: changes,
+            });
+            if (hasMetaChanges) {
+              const metaKeys = Object.keys(metaChanges) as (keyof TaskEdit)[];
+              for (const task of futurePendingTasks) {
+                const prevTaskMeta = Object.fromEntries(
+                  metaKeys.map((k) => [k, task[k]]),
+                ) as TaskEdit;
+                dispatch({
+                  type: "update",
+                  id: task.id,
+                  changes: prevTaskMeta,
+                  guard: metaChanges,
+                });
+              }
+            }
+            showToast(RECORRENCIA_EDIT_ERROR);
+          } else if (changes.ativo ?? current.ativo) {
+            void generateRecorrencias();
+          }
+        });
+      }
+    },
+    [beginMutation, endMutation, enqueue, generateRecorrencias, showToast],
+  );
+
+  const removeRecorrencia = useCallback(
+    (id: string, options?: { removeFutureTasks?: boolean }) => {
+      const recorrencia = stateRef.current.recorrencias.find(
+        (item) => item.id === id,
+      );
+      if (!recorrencia) return;
+      const removeFutureTasks = options?.removeFutureTasks ?? false;
+      const today = stateRef.current.today || todayISO();
+
+      const allLinkedTasks = stateRef.current.tasks.filter(
+        (t) => t.recorrencia_id === id,
+      );
+      const futurePendingTasks = removeFutureTasks
+        ? allLinkedTasks.filter((t) => !t.feito && t.data >= today)
+        : [];
+      const removedTaskIds = new Set(futurePendingTasks.map((t) => t.id));
+      const detachedTaskIds = allLinkedTasks
+        .filter((t) => !removedTaskIds.has(t.id))
+        .map((t) => t.id);
+      const allAffectedIds = [id, ...allLinkedTasks.map((t) => t.id)];
+
+      beginMutation(allAffectedIds);
+      dispatch({
+        type: "removeRecorrencia",
+        id,
+        removeFutureFrom: removeFutureTasks ? today : undefined,
+      });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let tasksOk = true;
+          if (removeFutureTasks) {
+            const { error: tasksError } = await supabase
+              .from("tarefas")
+              .delete()
+              .eq("recorrencia_id", id)
+              .eq("feito", false)
+              .gte("data", today);
+            tasksOk = !tasksError;
+          }
+          if (tasksOk) {
+            const { error } = await supabase
+              .from("recorrencias")
+              .delete()
+              .eq("id", id);
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation(allAffectedIds);
+        if (!ok) {
+          dispatch({
+            type: "restoreRecorrencia",
+            recorrencia,
+            linkedTaskIds: new Set(detachedTaskIds),
+            restoredTasks: futurePendingTasks,
+          });
+          showToast(RECORRENCIA_DELETE_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const toggleRecorrencia = useCallback(
+    (id: string) => {
+      const current = stateRef.current.recorrencias.find(
+        (item) => item.id === id,
+      );
+      if (!current) return;
+      updateRecorrencia(id, { ativo: !current.ativo });
+    },
+    [updateRecorrencia],
+  );
+
   const stateValue = useMemo<StateValue>(
     () => ({
       tasks: state.tasks,
@@ -1642,6 +2377,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       etiquetas: state.etiquetas,
       habitos: state.habitos,
       registros: state.registros,
+      recorrencias: state.recorrencias,
       status: state.status,
       today: state.today,
     }),
@@ -1651,6 +2387,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       state.etiquetas,
       state.habitos,
       state.registros,
+      state.recorrencias,
       state.status,
       state.today,
     ],
@@ -1673,6 +2410,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       updateHabito,
       removeHabito,
       toggleRegistro,
+      addRecorrencia,
+      updateRecorrencia,
+      removeRecorrencia,
+      toggleRecorrencia,
       refetch,
     }),
     [
@@ -1691,6 +2432,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       updateHabito,
       removeHabito,
       toggleRegistro,
+      addRecorrencia,
+      updateRecorrencia,
+      removeRecorrencia,
+      toggleRecorrencia,
       refetch,
     ],
   );
