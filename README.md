@@ -66,6 +66,16 @@ Outros comandos: `npm run lint` e `npm run build`.
 4. Permita as notificações quando o iOS solicitar.
 5. Toque em **Enviar teste agora** para confirmar o recebimento.
 
+## Lembrete diário
+
+- **Variáveis necessárias:** `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` e `SUPABASE_SERVICE_ROLE_KEY` (as quatro últimas exclusivas do servidor).
+- **Horário:** agendado em `vercel.json` para `0 11 * * *` (11h UTC = 7h em `America/Campo_Grande`; no plano Hobby a Vercel pode disparar em qualquer momento dentro dessa hora).
+- **Como testar sem enviar (`?dry=1`):**
+  ```bash
+  curl -H "Authorization: Bearer SEU_CRON_SECRET" "http://localhost:3000/api/lembrete?dry=1"
+  ```
+- **Como desligar:** remova o bloco `"crons"` de `vercel.json` e faça um novo deploy.
+
 ## Privacidade
 
 Na faixa gratuita, o Google pode usar os textos enviados ao Gemini para melhorar seus produtos. Evite dados sensíveis (números de conta, saldos, documentos) ao descrever suas tarefas.
