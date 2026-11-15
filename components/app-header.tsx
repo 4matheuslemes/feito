@@ -15,6 +15,7 @@ import {
   TaskAltIcon,
 } from "@/components/icons";
 import { usePrivacy } from "@/components/privacy-provider";
+import { PushSettings } from "@/components/push-settings";
 import { createClient } from "@/lib/supabase/client";
 
 function VisibilityIcon() {
@@ -152,7 +153,7 @@ export function AppHeader() {
               role="dialog"
               aria-modal="true"
               aria-label="Ajustes"
-              className="animate-sheet-in relative z-[70] w-full max-w-[600px] rounded-t-xl bg-surface-container-high pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+              className="animate-sheet-in relative z-[70] max-h-[90dvh] w-full max-w-[600px] overflow-y-auto rounded-t-xl bg-surface-container-high pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex justify-center py-4">
@@ -186,6 +187,10 @@ export function AppHeader() {
                   );
                 })}
               </div>
+
+              <div className="mx-4 my-2 border-t border-outline-variant" />
+
+              <PushSettings />
 
               <div className="mx-4 my-2 border-t border-outline-variant" />
 

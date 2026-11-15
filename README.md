@@ -28,8 +28,13 @@ Stack: Next.js (App Router), TypeScript, Tailwind CSS, Supabase (autenticação 
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → chave `anon` (public) |
    | `GEMINI_API_KEY` | Google AI Studio → Get API key |
    | `GEMINI_MODEL` | Nome do modelo com faixa gratuita. Padrão do exemplo: `gemini-3.8-flash` |
+   | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Chave pública VAPID (base64url) para Web Push |
+   | `VAPID_PRIVATE_KEY` | Chave privada VAPID (apenas no servidor, sem `NEXT_PUBLIC_`) |
+   | `VAPID_SUBJECT` | Identificador VAPID (`mailto:...` ou URL HTTPS do app) |
+   | `CRON_SECRET` | Segredo para proteger a rota de envio automático (servidor) |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → chave `service_role` (apenas servidor) |
 
-   `GEMINI_API_KEY` e `GEMINI_MODEL` são lidas somente no servidor. Nunca use o prefixo `NEXT_PUBLIC_` nelas.
+   `GEMINI_API_KEY`, `GEMINI_MODEL`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` e `SUPABASE_SERVICE_ROLE_KEY` são lidas somente no servidor. Nunca use o prefixo `NEXT_PUBLIC_` nelas.
 
 3. No Supabase, em Authentication → URL Configuration, adicione `http://localhost:3000/auth/callback` em **Redirect URLs** (e `http://localhost:3000` como Site URL durante o desenvolvimento).
 
@@ -52,6 +57,14 @@ Outros comandos: `npm run lint` e `npm run build`.
 4. No Supabase, em Authentication → URL Configuration:
    - **Site URL**: `https://seu-app.vercel.app`
    - **Redirect URLs**: adicione `https://seu-app.vercel.app/auth/callback`
+
+## Ativar notificações no iPhone
+
+1. No Safari do iPhone (iOS 16.4+), compartilhe a página do Feito e toque em **Adicionar à Tela de Início**.
+2. Abra o app **pelo ícone da tela inicial** (modo instalado/standalone).
+3. Toque no ícone de **Ajustes** (engrenagem no topo) e ative o interruptor **Lembrete diário**.
+4. Permita as notificações quando o iOS solicitar.
+5. Toque em **Enviar teste agora** para confirmar o recebimento.
 
 ## Privacidade
 
