@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { DayCard } from "@/components/day-card";
+import { DebtsHomeCard } from "@/components/debts-home-card";
 import { HabitsHomeCard } from "@/components/habits-home-card";
 import {
   ChevronLeftIcon,
@@ -355,6 +356,9 @@ export function HomeView() {
           </div>
         </section>
       )}
+
+      {/* Dívidas: só aparece com parcelamento não quitado */}
+      <DebtsHomeCard />
 
       {/* Estado vazio da semana (item 7) */}
       {total === 0 && overdue.length === 0 && (

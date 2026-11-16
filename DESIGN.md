@@ -194,6 +194,13 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Tela `/contas` (`components/contas-view.tsx`, `components/conta-sheet.tsx`):** Mesmo padrão de cabeçalho de `/planos`, `/etiquetas` e `/habitos` com botão preenchido `"Nova conta mensal"`. Lista cada regra em cartão `surface-container-low` (canto 16px) com título, badge de estado (`"Ativa"`, `"Pausada"`, `"Encerrada"`), valor com `<Money/>` (respeitando o modo discreto), `"Todo dia N"`, próxima ocorrência, plano, chip de etiqueta e chave (`role="switch"`) para pausar/ativar. Tocar no cartão abre a folha de edição (`ContaSheet`) com exclusão em duas opções (`"Excluir só a regra"` ou `"Excluir a regra e os itens futuros pendentes"`).
 - **Tela Criar (`components/create-form.tsx`):** O seletor de tipo inclui `"Mensal"` (`Única | Semanal | Hábito | Mensal` em grade 2x2 no celular e 1x4 a partir de `sm`), exibindo resumo `"Todo dia N, a partir de DD/MM"` e salvando via `addRecorrencia`.
 
+## 17. Dívidas e parcelamentos
+
+- **Geração e store (`lib/installments.ts`, `components/tasks-provider.tsx`):** Um parcelamento (`total_parcelas` de 1 a 120; `total_parcelas = 1` representa dívida à vista) gera todas as parcelas de `numero_inicial` até `total_parcelas` como tarefas normais em `public.tarefas` (`"Título (N/total)"` ou apenas `"Título"` quando `total = 1`, `tipo = "saida"`, inseridas em lotes de 200 com `upsert` em `parcelamento_id,parcela_numero`). A parcela `numero_inicial` cai em `data_inicial`; as seguintes caem mês a mês em `dia_do_mes` limitado ao último dia do mês.
+- **Tela `/parcelamentos` (`components/parcelamentos-view.tsx`, `components/parcelamento-sheet.tsx`, `components/parcelamento-detail-sheet.tsx`):** Cabeçalho com título `"Dívidas"` em `headline-medium` e botão preenchido `"Novo parcelamento"`. Cartão de topo `"Quanto ainda devo"` com o total devido em `headline-small` (`<Money/>`) e texto de apoio `"em X parcelamentos, Y parcelas restantes"`. Cartões em `surface-container-low` (canto 16px) com ícone de 16px da etiqueta, `"X de Y pagas"`, barra linear de 4px, `"Restam N parcelas, R$ ..."`, `"Última em DD/MM/AAAA"` e `"Próxima: DD/MM, R$ ..."`. Quitados ficam em seção recolhível `"Quitados"`. Tocar abre a folha de detalhe com todas as parcelas (marcáveis como pagas) e ações `"Editar"` e `"Excluir"` (com opções de manter ou apagar parcelas pendentes).
+- **Linha na Home (`components/debts-home-card.tsx`):** Exibida abaixo dos cartões de planos apenas quando há ao menos um parcelamento não quitado (`"Dívidas: restam R$ ..."` com `<Money/>`), levando a `/parcelamentos`.
+
+
 
 
 

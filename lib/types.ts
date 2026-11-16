@@ -30,6 +30,8 @@ export type Task = {
   plano_id: string | null;
   etiqueta_id: string | null;
   recorrencia_id?: string | null;
+  parcelamento_id?: string | null;
+  parcela_numero?: number | null;
   /** Sempre positivo; o sentido vem de `tipo`. null quando o item não tem valor. */
   valor: number | null;
   tipo: TipoValor | null;
@@ -80,6 +82,21 @@ export type Recorrencia = {
 };
 
 export type ItemKind = "unica" | "semanal" | "habito" | "mensal";
+
+/** Linha da tabela public.parcelamentos. */
+export type Parcelamento = {
+  id: string;
+  titulo: string;
+  valor_parcela: number;
+  total_parcelas: number;
+  numero_inicial: number;
+  data_inicial: string;
+  dia_do_mes: number;
+  plano_id: string | null;
+  etiqueta_id: string | null;
+  ativo: boolean;
+  criado_em?: string;
+};
 
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =

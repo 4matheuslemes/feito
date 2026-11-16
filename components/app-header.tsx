@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import { usePrivacy } from "@/components/privacy-provider";
 import { PushSettings } from "@/components/push-settings";
+import { TagIcon } from "@/components/tag-icons";
 import { createClient } from "@/lib/supabase/client";
 
 function VisibilityIcon() {
@@ -225,6 +226,19 @@ export function AppHeader() {
                   className="text-on-surface-variant"
                 />
                 <span className="type-body-large">Contas mensais</span>
+              </Link>
+
+              <Link
+                href="/parcelamentos"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <TagIcon
+                  name="payments"
+                  size={24}
+                  className="text-on-surface-variant"
+                />
+                <span className="type-body-large">Dívidas e parcelamentos</span>
               </Link>
 
               <Link

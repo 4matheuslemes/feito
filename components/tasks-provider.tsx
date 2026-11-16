@@ -13,6 +13,14 @@ import {
 import { useToast } from "@/components/toast";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
+import {
+  dataMensalDaParcela,
+  gerarParcelas,
+  mapParcelamentoRow,
+  tituloDaParcela,
+  totalMinimo,
+} from "@/lib/installments";
+import { roundMoney } from "@/lib/money";
 import { CORES_ETIQUETA, mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
 import {
   horizonte,
@@ -23,6 +31,7 @@ import { createClient } from "@/lib/supabase/client";
 import type {
   Etiqueta,
   Habito,
+  Parcelamento,
   Plan,
   Recorrencia,
   RegistroHabito,
@@ -50,10 +59,25 @@ export type RecorrenciaInput = Omit<
   "id" | "gerado_ate" | "criado_em"
 >;
 export type RecorrenciaEdit = Partial<Omit<Recorrencia, "id" | "criado_em">>;
+/** Dados de um novo parcelamento (as parcelas são geradas por gerarParcelas). */
+export type ParcelamentoInput = Omit<Parcelamento, "id" | "criado_em">;
+/** Campos editáveis de um parcelamento (numero_inicial e data_inicial não mudam depois de criado). */
+export type ParcelamentoEdit = Partial<
+  Pick<
+    Parcelamento,
+    | "titulo"
+    | "valor_parcela"
+    | "total_parcelas"
+    | "dia_do_mes"
+    | "plano_id"
+    | "etiqueta_id"
+    | "ativo"
+  >
+>;
 
 const PAGE_SIZE = 1000;
 const TASK_COLUMNS =
-  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, recorrencia_id, valor, tipo";
+  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, recorrencia_id, parcelamento_id, parcela_numero, valor, tipo";
 const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
 const ETIQUETA_COLUMNS = "id, nome, cor, icone";
 const HABITO_COLUMNS =
@@ -61,9 +85,12 @@ const HABITO_COLUMNS =
 const REGISTRO_COLUMNS = "id, habito_id, data";
 const RECORRENCIA_COLUMNS =
   "id, titulo, dia_do_mes, valor, tipo, plano_id, etiqueta_id, data_inicio, data_fim, gerado_ate, ativo, criado_em";
+const PARCELAMENTO_COLUMNS =
+  "id, titulo, valor_parcela, total_parcelas, numero_inicial, data_inicial, dia_do_mes, plano_id, etiqueta_id, ativo, criado_em";
+const PARCELA_BATCH_SIZE = 200;
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 5;
+const SNAPSHOT_VERSION = 6;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -87,6 +114,9 @@ const REGISTRO_TOGGLE_ERROR = "Não foi possível registrar o hábito. A altera�
 const RECORRENCIA_ADD_ERROR = "Não foi possível criar a conta mensal. Tente de novo.";
 const RECORRENCIA_EDIT_ERROR = "Não foi possível salvar a conta mensal. A alteração foi desfeita.";
 const RECORRENCIA_DELETE_ERROR = "Não foi possível excluir a conta mensal. Ela foi restaurada.";
+const PARCELAMENTO_ADD_ERROR = "Não foi possível criar o parcelamento. Nada foi salvo.";
+const PARCELAMENTO_EDIT_ERROR = "Não foi possível salvar o parcelamento. A alteração foi desfeita.";
+const PARCELAMENTO_DELETE_ERROR = "Não foi possível excluir o parcelamento. Ele foi restaurado.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -156,6 +186,8 @@ function sameTask(a: Task, b: Task): boolean {
     a.plano_id === b.plano_id &&
     a.etiqueta_id === b.etiqueta_id &&
     (a.recorrencia_id ?? null) === (b.recorrencia_id ?? null) &&
+    (a.parcelamento_id ?? null) === (b.parcelamento_id ?? null) &&
+    (a.parcela_numero ?? null) === (b.parcela_numero ?? null) &&
     a.valor === b.valor &&
     a.tipo === b.tipo
   );
@@ -194,6 +226,30 @@ function sameHabito(a: Habito, b: Habito): boolean {
 
 function sameRegistro(a: RegistroHabito, b: RegistroHabito): boolean {
   return a.id === b.id && a.habito_id === b.habito_id && a.data === b.data;
+}
+
+function sameParcelamento(a: Parcelamento, b: Parcelamento): boolean {
+  return (
+    a.id === b.id &&
+    a.titulo === b.titulo &&
+    a.valor_parcela === b.valor_parcela &&
+    a.total_parcelas === b.total_parcelas &&
+    a.numero_inicial === b.numero_inicial &&
+    a.data_inicial === b.data_inicial &&
+    a.dia_do_mes === b.dia_do_mes &&
+    a.plano_id === b.plano_id &&
+    a.etiqueta_id === b.etiqueta_id &&
+    a.ativo === b.ativo
+  );
+}
+
+/** Parcelamentos: ativos primeiro, depois data inicial, título e id. */
+function compareParcelamentos(a: Parcelamento, b: Parcelamento): number {
+  if (a.ativo !== b.ativo) return a.ativo ? -1 : 1;
+  if (a.data_inicial !== b.data_inicial) return a.data_inicial < b.data_inicial ? -1 : 1;
+  const byTitle = collator.compare(a.titulo, b.titulo);
+  if (byTitle !== 0) return byTitle;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 function sameRecorrencia(a: Recorrencia, b: Recorrencia): boolean {
@@ -236,6 +292,7 @@ type State = {
   habitos: Habito[];
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
+  parcelamentos: Parcelamento[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -251,6 +308,7 @@ type Action =
       habitos: Habito[];
       registros: RegistroHabito[];
       recorrencias: Recorrencia[];
+      parcelamentos: Parcelamento[];
     }
   | { type: "reset" }
   | { type: "loading" }
@@ -263,6 +321,7 @@ type Action =
       habitos: Habito[];
       registros: RegistroHabito[];
       recorrencias: Recorrencia[];
+      parcelamentos: Parcelamento[];
       locked: ReadonlySet<string>;
     }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
@@ -276,6 +335,7 @@ type Action =
       plan: Plan;
       taskIds: ReadonlySet<string>;
       recorrenciaIds: ReadonlySet<string>;
+      parcelamentoIds: ReadonlySet<string>;
     }
   | { type: "addEtiqueta"; etiqueta: Etiqueta }
   | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
@@ -286,6 +346,7 @@ type Action =
       taskIds: ReadonlySet<string>;
       habitoIds: ReadonlySet<string>;
       recorrenciaIds: ReadonlySet<string>;
+      parcelamentoIds: ReadonlySet<string>;
     }
   | { type: "addHabito"; habito: Habito }
   | { type: "updateHabito"; id: string; changes: Partial<Habito>; guard?: Partial<Habito> }
@@ -296,22 +357,41 @@ type Action =
   | { type: "restoreRegistros"; registros: RegistroHabito[] }
   | { type: "addRecorrencia"; recorrencia: Recorrencia }
   | {
-      type: "updateRecorrencia";
-      id: string;
-      changes: Partial<Recorrencia>;
-      guard?: Partial<Recorrencia>;
-      taskChanges?: TaskEdit;
-      removeFuturePendingFrom?: string;
-    }
+    type: "updateRecorrencia";
+    id: string;
+    changes: Partial<Recorrencia>;
+    guard?: Partial<Recorrencia>;
+    taskChanges?: TaskEdit;
+    removeFuturePendingFrom?: string;
+  }
   | {
-      type: "removeRecorrencia";
-      id: string;
-      removeFutureFrom?: string;
-    }
+    type: "removeRecorrencia";
+    id: string;
+    removeFutureFrom?: string;
+  }
   | {
       type: "restoreRecorrencia";
       recorrencia: Recorrencia;
       restoredTasks: Task[];
+      linkedTaskIds: ReadonlySet<string>;
+    }
+  | { type: "addParcelamento"; parcelamento: Parcelamento; tasks: Task[] }
+  | {
+      type: "updateParcelamento";
+      id: string;
+      changes: Partial<Parcelamento>;
+      guard?: Partial<Parcelamento>;
+    }
+  | {
+      type: "removeParcelamento";
+      id: string;
+      /** Parcelas removidas junto (as demais ficam soltas, sem parcelamento_id). */
+      removedTaskIds: ReadonlySet<string>;
+    }
+  | {
+      type: "restoreParcelamento";
+      parcelamento: Parcelamento;
+      removedTasks: Task[];
       linkedTaskIds: ReadonlySet<string>;
     };
 
@@ -322,6 +402,7 @@ const INITIAL_STATE: State = {
   habitos: [],
   registros: [],
   recorrencias: [],
+  parcelamentos: [],
   status: "loading",
   today: null,
 };
@@ -378,6 +459,7 @@ function reducer(state: State, action: Action): State {
             habitos: action.habitos,
             registros: action.registros,
             recorrencias: action.recorrencias,
+            parcelamentos: action.parcelamentos,
             status: "ready",
           };
     case "reset":
@@ -418,13 +500,21 @@ function reducer(state: State, action: Action): State {
         sameRecorrencia,
         compareRecorrencias,
       );
+      const parcelamentos = mergeById(
+        state.parcelamentos,
+        action.parcelamentos,
+        action.locked,
+        sameParcelamento,
+        compareParcelamentos,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
         etiquetas === state.etiquetas &&
         habitos === state.habitos &&
         registros === state.registros &&
-        recorrencias === state.recorrencias
+        recorrencias === state.recorrencias &&
+        parcelamentos === state.parcelamentos
         ? state
         : {
             ...state,
@@ -434,6 +524,7 @@ function reducer(state: State, action: Action): State {
             habitos,
             registros,
             recorrencias,
+            parcelamentos,
             status: "ready",
           };
     }
@@ -489,7 +580,10 @@ function reducer(state: State, action: Action): State {
       const recorrencias = state.recorrencias.map((rec) =>
         rec.plano_id === action.id ? { ...rec, plano_id: null } : rec,
       );
-      return { ...state, plans, tasks, recorrencias };
+      const parcelamentos = state.parcelamentos.map((parc) =>
+        parc.plano_id === action.id ? { ...parc, plano_id: null } : parc,
+      );
+      return { ...state, plans, tasks, recorrencias, parcelamentos };
     }
     case "restorePlan": {
       const plans = [
@@ -506,7 +600,12 @@ function reducer(state: State, action: Action): State {
           ? { ...rec, plano_id: action.plan.id }
           : rec,
       );
-      return { ...state, plans, tasks, recorrencias };
+      const parcelamentos = state.parcelamentos.map((parc) =>
+        action.parcelamentoIds.has(parc.id) && parc.plano_id === null
+          ? { ...parc, plano_id: action.plan.id }
+          : parc,
+      );
+      return { ...state, plans, tasks, recorrencias, parcelamentos };
     }
     case "addEtiqueta": {
       const etiquetas = [
@@ -538,7 +637,10 @@ function reducer(state: State, action: Action): State {
       const recorrencias = state.recorrencias.map((rec) =>
         rec.etiqueta_id === action.id ? { ...rec, etiqueta_id: null } : rec,
       );
-      return { ...state, etiquetas, tasks, habitos, recorrencias };
+      const parcelamentos = state.parcelamentos.map((parc) =>
+        parc.etiqueta_id === action.id ? { ...parc, etiqueta_id: null } : parc,
+      );
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos };
     }
     case "restoreEtiqueta": {
       const etiquetas = [
@@ -560,7 +662,12 @@ function reducer(state: State, action: Action): State {
           ? { ...rec, etiqueta_id: action.etiqueta.id }
           : rec,
       );
-      return { ...state, etiquetas, tasks, habitos, recorrencias };
+      const parcelamentos = state.parcelamentos.map((parc) =>
+        action.parcelamentoIds.has(parc.id) && parc.etiqueta_id === null
+          ? { ...parc, etiqueta_id: action.etiqueta.id }
+          : parc,
+      );
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos };
     }
     case "addHabito": {
       const habitos = [
@@ -644,8 +751,8 @@ function reducer(state: State, action: Action): State {
       const recorrencias = sameRecorrencia(updated, target)
         ? state.recorrencias
         : state.recorrencias
-            .map((item) => (item === target ? updated : item))
-            .sort(compareRecorrencias);
+          .map((item) => (item === target ? updated : item))
+          .sort(compareRecorrencias);
 
       let tasks = state.tasks;
       if (action.removeFuturePendingFrom) {
@@ -722,13 +829,66 @@ function reducer(state: State, action: Action): State {
           .filter((task) => !restoredIds.has(task.id))
           .map((task) =>
             action.linkedTaskIds.has(task.id) &&
-            (task.recorrencia_id === null || task.recorrencia_id === undefined)
+              (task.recorrencia_id === null || task.recorrencia_id === undefined)
               ? { ...task, recorrencia_id: action.recorrencia.id }
               : task,
           ),
         ...action.restoredTasks,
       ].sort(compareTasks);
       return { ...state, recorrencias, tasks };
+    }
+    case "addParcelamento": {
+      const parcelamentos = [
+        ...state.parcelamentos.filter((item) => item.id !== action.parcelamento.id),
+        action.parcelamento,
+      ].sort(compareParcelamentos);
+      const incomingIds = new Set(action.tasks.map((task) => task.id));
+      const tasks =
+        action.tasks.length === 0
+          ? state.tasks
+          : [
+              ...state.tasks.filter((task) => !incomingIds.has(task.id)),
+              ...action.tasks,
+            ].sort(compareTasks);
+      return { ...state, parcelamentos, tasks };
+    }
+    case "updateParcelamento": {
+      const target = state.parcelamentos.find((item) => item.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (sameParcelamento(updated, target)) return state;
+      const parcelamentos = state.parcelamentos
+        .map((item) => (item === target ? updated : item))
+        .sort(compareParcelamentos);
+      return { ...state, parcelamentos };
+    }
+    case "removeParcelamento": {
+      const parcelamentos = state.parcelamentos.filter((item) => item.id !== action.id);
+      const tasks = state.tasks
+        .filter((task) => !action.removedTaskIds.has(task.id))
+        .map((task) =>
+          task.parcelamento_id === action.id ? { ...task, parcelamento_id: null } : task,
+        );
+      return { ...state, parcelamentos, tasks };
+    }
+    case "restoreParcelamento": {
+      const parcelamentos = [
+        ...state.parcelamentos.filter((item) => item.id !== action.parcelamento.id),
+        action.parcelamento,
+      ].sort(compareParcelamentos);
+      const restoredIds = new Set(action.removedTasks.map((task) => task.id));
+      const tasks = [
+        ...state.tasks
+          .filter((task) => !restoredIds.has(task.id))
+          .map((task) =>
+            action.linkedTaskIds.has(task.id) && !task.parcelamento_id
+              ? { ...task, parcelamento_id: action.parcelamento.id }
+              : task,
+          ),
+        ...action.removedTasks,
+      ].sort(compareTasks);
+      return { ...state, parcelamentos, tasks };
     }
   }
 }
@@ -870,7 +1030,25 @@ type Snapshot = {
   habitos: Habito[];
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
+  parcelamentos: Parcelamento[];
 };
+
+function isParcelamentoLike(value: unknown): value is Parcelamento {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.titulo === "string" &&
+    typeof row.valor_parcela === "number" &&
+    typeof row.total_parcelas === "number" &&
+    typeof row.numero_inicial === "number" &&
+    typeof row.data_inicial === "string" &&
+    typeof row.dia_do_mes === "number" &&
+    (row.plano_id === null || typeof row.plano_id === "string") &&
+    (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
+    typeof row.ativo === "boolean"
+  );
+}
 
 function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
@@ -884,6 +1062,7 @@ function readSnapshot(userId: string): Snapshot | null {
       habitos?: unknown;
       registros?: unknown;
       recorrencias?: unknown;
+      parcelamentos?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
@@ -892,6 +1071,7 @@ function readSnapshot(userId: string): Snapshot | null {
     if (!Array.isArray(parsed.habitos) || !parsed.habitos.every(isHabitoLike)) return null;
     if (!Array.isArray(parsed.registros) || !parsed.registros.every(isRegistroLike)) return null;
     if (!Array.isArray(parsed.recorrencias) || !parsed.recorrencias.every(isRecorrenciaLike)) return null;
+    if (!Array.isArray(parsed.parcelamentos) || !parsed.parcelamentos.every(isParcelamentoLike)) return null;
     return {
       tasks: parsed.tasks,
       plans: parsed.plans,
@@ -899,6 +1079,7 @@ function readSnapshot(userId: string): Snapshot | null {
       habitos: parsed.habitos,
       registros: parsed.registros,
       recorrencias: parsed.recorrencias,
+      parcelamentos: parsed.parcelamentos,
     };
   } catch {
     return null;
@@ -916,6 +1097,7 @@ function writeSnapshot(userId: string, snapshot: Snapshot): void {
       habitos: snapshot.habitos,
       registros: snapshot.registros,
       recorrencias: snapshot.recorrencias,
+      parcelamentos: snapshot.parcelamentos,
     }),
   );
 }
@@ -1002,6 +1184,59 @@ async function fetchAllRecorrencias(): Promise<Recorrencia[] | null> {
   return (data as Record<string, unknown>[]).map(mapRecorrenciaRow);
 }
 
+/** Consulta única com todos os parcelamentos do usuário. */
+async function fetchAllParcelamentos(): Promise<Parcelamento[] | null> {
+  const { data, error } = await createClient()
+    .from("parcelamentos")
+    .select(PARCELAMENTO_COLUMNS)
+    .order("data_inicial", { ascending: true });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapParcelamentoRow);
+}
+
+/** Monta a tarefa (parcela) de um parcelamento, com id novo gerado no navegador. */
+function buildParcelaTask(
+  parc: Parcelamento,
+  numero: number,
+  data: string,
+  valor: number,
+  total: number,
+): Task {
+  return {
+    id: crypto.randomUUID(),
+    titulo: tituloDaParcela(parc.titulo, numero, total),
+    data,
+    feito: false,
+    grupo: null,
+    serie_id: null,
+    criado_em: new Date().toISOString(),
+    plano_id: parc.plano_id,
+    etiqueta_id: parc.etiqueta_id,
+    recorrencia_id: null,
+    parcelamento_id: parc.id,
+    parcela_numero: numero,
+    valor,
+    tipo: "saida",
+  };
+}
+
+/** Linha de public.tarefas para inserir/atualizar uma parcela. */
+function parcelaInsertRow(task: Task, userId: string) {
+  return {
+    id: task.id,
+    user_id: userId,
+    titulo: task.titulo,
+    data: task.data,
+    feito: task.feito,
+    valor: task.valor,
+    tipo: task.tipo,
+    plano_id: task.plano_id,
+    etiqueta_id: task.etiqueta_id,
+    parcelamento_id: task.parcelamento_id ?? null,
+    parcela_numero: task.parcela_numero ?? null,
+  };
+}
+
 /* ------------------------------ Contextos ----------------------------- */
 
 type StateValue = {
@@ -1011,6 +1246,7 @@ type StateValue = {
   habitos: Habito[];
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
+  parcelamentos: Parcelamento[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -1039,6 +1275,12 @@ type ActionsValue = {
     options?: { removeFutureTasks?: boolean },
   ) => void;
   toggleRecorrencia: (id: string) => void;
+  addParcelamento: (input: ParcelamentoInput) => void;
+  updateParcelamento: (id: string, changes: ParcelamentoEdit) => void;
+  removeParcelamento: (
+    id: string,
+    options?: { removePending?: boolean },
+  ) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -1252,8 +1494,9 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       let habitos: Habito[] | null = null;
       let registros: RegistroHabito[] | null = null;
       let recorrencias: Recorrencia[] | null = null;
+      let parcelamentos: Parcelamento[] | null = null;
       try {
-        [tasks, plans, etiquetas, habitos, registros, recorrencias] =
+        [tasks, plans, etiquetas, habitos, registros, recorrencias, parcelamentos] =
           await Promise.all([
             fetchAllTasks(),
             fetchAllPlans(),
@@ -1261,6 +1504,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             fetchAllHabitos(),
             fetchAllRegistrosHabito(),
             fetchAllRecorrencias(),
+            fetchAllParcelamentos(),
           ]);
       } catch {
         tasks = null;
@@ -1269,6 +1513,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos = null;
         registros = null;
         recorrencias = null;
+        parcelamentos = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
@@ -1278,7 +1523,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         !etiquetas ||
         !habitos ||
         !registros ||
-        !recorrencias
+        !recorrencias ||
+        !parcelamentos
       ) {
         dispatch({ type: "failed" });
         return false;
@@ -1298,6 +1544,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos,
         registros,
         recorrencias,
+        parcelamentos,
         locked,
       });
       setTimeout(() => {
@@ -1337,6 +1584,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       habitos: snapshot.habitos,
       registros: snapshot.registros,
       recorrencias: snapshot.recorrencias,
+      parcelamentos: snapshot.parcelamentos,
     });
   }, []);
 
@@ -1379,6 +1627,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             habitos: snapshot.habitos,
             registros: snapshot.registros,
             recorrencias: snapshot.recorrencias,
+            parcelamentos: snapshot.parcelamentos,
           });
         }
       }
@@ -1425,6 +1674,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos,
         registros,
         recorrencias,
+        parcelamentos,
         status,
       } = stateRef.current;
       const last = lastWrittenRef.current;
@@ -1436,7 +1686,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.etiquetas === etiquetas &&
         last.habitos === habitos &&
         last.registros === registros &&
-        last.recorrencias === recorrencias
+        last.recorrencias === recorrencias &&
+        last.parcelamentos === parcelamentos
       ) {
         return;
       }
@@ -1447,6 +1698,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos,
         registros,
         recorrencias,
+        parcelamentos,
       };
       writeSnapshot(id, {
         tasks,
@@ -1455,6 +1707,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos,
         registros,
         recorrencias,
+        parcelamentos,
       });
     }
 
@@ -1490,7 +1743,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.etiquetas === state.etiquetas &&
         last.habitos === state.habitos &&
         last.registros === state.registros &&
-        last.recorrencias === state.recorrencias
+        last.recorrencias === state.recorrencias &&
+        last.parcelamentos === state.parcelamentos
       ) {
         return;
       }
@@ -1501,6 +1755,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos: state.habitos,
         registros: state.registros,
         recorrencias: state.recorrencias,
+        parcelamentos: state.parcelamentos,
       };
       writeSnapshot(id, {
         tasks: state.tasks,
@@ -1509,6 +1764,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         habitos: state.habitos,
         registros: state.registros,
         recorrencias: state.recorrencias,
+        parcelamentos: state.parcelamentos,
       });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -1731,8 +1987,11 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const recorrenciaIds = stateRef.current.recorrencias
         .filter((rec) => rec.plano_id === id)
         .map((rec) => rec.id);
+      const parcelamentoIds = stateRef.current.parcelamentos
+        .filter((parc) => parc.plano_id === id)
+        .map((parc) => parc.id);
 
-      beginMutation([id, ...taskIds, ...recorrenciaIds]);
+      beginMutation([id, ...taskIds, ...recorrenciaIds, ...parcelamentoIds]);
       dispatch({ type: "removePlan", id });
 
       void (async () => {
@@ -1743,13 +2002,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds, ...recorrenciaIds]);
+        endMutation([id, ...taskIds, ...recorrenciaIds, ...parcelamentoIds]);
         if (!ok) {
           dispatch({
             type: "restorePlan",
             plan,
             taskIds: new Set(taskIds),
             recorrenciaIds: new Set(recorrenciaIds),
+            parcelamentoIds: new Set(parcelamentoIds),
           });
           showToast(PLAN_DELETE_ERROR);
         }
@@ -1846,8 +2106,12 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const recorrenciaIds = stateRef.current.recorrencias
         .filter((rec) => rec.etiqueta_id === id)
         .map((rec) => rec.id);
+      const parcelamentoIds = stateRef.current.parcelamentos
+        .filter((parc) => parc.etiqueta_id === id)
+        .map((parc) => parc.id);
+      const allIds = [id, ...taskIds, ...habitoIds, ...recorrenciaIds, ...parcelamentoIds];
 
-      beginMutation([id, ...taskIds, ...habitoIds, ...recorrenciaIds]);
+      beginMutation(allIds);
       dispatch({ type: "removeEtiqueta", id });
 
       void (async () => {
@@ -1861,7 +2125,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds, ...habitoIds, ...recorrenciaIds]);
+        endMutation(allIds);
         if (!ok) {
           dispatch({
             type: "restoreEtiqueta",
@@ -1869,6 +2133,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             taskIds: new Set(taskIds),
             habitoIds: new Set(habitoIds),
             recorrenciaIds: new Set(recorrenciaIds),
+            parcelamentoIds: new Set(parcelamentoIds),
           });
           showToast(ETIQUETA_DELETE_ERROR);
         }
@@ -2370,6 +2635,328 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [updateRecorrencia],
   );
 
+  /* ---- Parcelamentos e dívidas ---- */
+
+  const getUserId = useCallback(async (): Promise<string | null> => {
+    let userId = userIdRef.current;
+    if (!userId) {
+      const { data } = await createClient().auth.getSession();
+      userId = data.session?.user?.id ?? null;
+    }
+    return userId;
+  }, []);
+
+  const addParcelamento = useCallback(
+    (input: ParcelamentoInput) => {
+      const id = crypto.randomUUID();
+      const parcelamento: Parcelamento = {
+        id,
+        criado_em: new Date().toISOString(),
+        ...input,
+      };
+      const tasks = gerarParcelas(parcelamento).map((parcela) =>
+        buildParcelaTask(
+          parcelamento,
+          parcela.numero,
+          parcela.data,
+          parcela.valor,
+          input.total_parcelas,
+        ),
+      );
+      const ids = [id, ...tasks.map((task) => task.id)];
+
+      beginMutation(ids);
+      dispatch({ type: "addParcelamento", parcelamento, tasks });
+
+      void (async () => {
+        let ok = false;
+        const supabase = createClient();
+        try {
+          const userId = await getUserId();
+          if (userId) {
+            const { error } = await supabase
+              .from("parcelamentos")
+              .insert({ id, user_id: userId, ...input });
+            if (!error) {
+              ok = true;
+              for (let i = 0; i < tasks.length; i += PARCELA_BATCH_SIZE) {
+                const batch = tasks
+                  .slice(i, i + PARCELA_BATCH_SIZE)
+                  .map((task) => parcelaInsertRow(task, userId));
+                const { error: batchError } = await supabase
+                  .from("tarefas")
+                  .upsert(batch, {
+                    onConflict: "parcelamento_id,parcela_numero",
+                    ignoreDuplicates: true,
+                  });
+                if (batchError) {
+                  ok = false;
+                  break;
+                }
+              }
+            }
+          }
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          // Reversão: apaga as parcelas já inseridas e o parcelamento (melhor esforço).
+          try {
+            await supabase.from("tarefas").delete().eq("parcelamento_id", id);
+            await supabase.from("parcelamentos").delete().eq("id", id);
+          } catch {
+            // Sem rede: a próxima carga reconcilia o estado.
+          }
+        }
+        endMutation(ids);
+        if (!ok) {
+          dispatch({
+            type: "removeParcelamento",
+            id,
+            removedTaskIds: new Set(tasks.map((task) => task.id)),
+          });
+          showToast(PARCELAMENTO_ADD_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, getUserId, showToast],
+  );
+
+  const updateParcelamento = useCallback(
+    (id: string, changes: ParcelamentoEdit) => {
+      const current = stateRef.current.parcelamentos.find((item) => item.id === id);
+      if (!current) return;
+      const allTasks = stateRef.current.tasks;
+      const linked = allTasks.filter(
+        (task) => task.parcelamento_id === id && task.parcela_numero != null,
+      );
+
+      // O total nunca fica abaixo da maior parcela já paga (nem acima de 120).
+      const nextChanges: ParcelamentoEdit = { ...changes };
+      if (changes.total_parcelas !== undefined) {
+        nextChanges.total_parcelas = Math.max(
+          totalMinimo(current, allTasks),
+          Math.min(120, Math.round(changes.total_parcelas)),
+        );
+      }
+      const keys = (Object.keys(nextChanges) as (keyof ParcelamentoEdit)[]).filter(
+        (key) => nextChanges[key] !== undefined && nextChanges[key] !== current[key],
+      );
+      if (keys.length === 0) return;
+      const effective = Object.fromEntries(
+        keys.map((key) => [key, nextChanges[key]]),
+      ) as ParcelamentoEdit;
+      const previous = Object.fromEntries(
+        keys.map((key) => [key, current[key]]),
+      ) as ParcelamentoEdit;
+      const next: Parcelamento = { ...current, ...effective };
+      const nextTotal = next.total_parcelas;
+
+      const titleChanged =
+        effective.titulo !== undefined || effective.total_parcelas !== undefined;
+      const valorChanged = effective.valor_parcela !== undefined;
+      const diaChanged = effective.dia_do_mes !== undefined;
+      const planoChanged = effective.plano_id !== undefined || "plano_id" in effective;
+      const etiquetaChanged =
+        effective.etiqueta_id !== undefined || "etiqueta_id" in effective;
+
+      // Só as parcelas pendentes mudam; as pagas e o histórico ficam como estão.
+      const patches = new Map<string, { task: Task; patch: TaskEdit }>();
+      const removed: Task[] = [];
+      for (const task of linked) {
+        if (task.feito) continue;
+        const numero = task.parcela_numero as number;
+        if (numero > nextTotal) {
+          removed.push(task);
+          continue;
+        }
+        const patch: TaskEdit = {};
+        if (titleChanged) patch.titulo = tituloDaParcela(next.titulo, numero, nextTotal);
+        if (
+          valorChanged &&
+          task.valor !== null &&
+          roundMoney(task.valor) === roundMoney(current.valor_parcela)
+        ) {
+          patch.valor = next.valor_parcela;
+        }
+        if (planoChanged) patch.plano_id = next.plano_id;
+        if (etiquetaChanged) patch.etiqueta_id = next.etiqueta_id;
+        if (diaChanged) patch.data = dataMensalDaParcela(next, numero, next.dia_do_mes);
+        const patchKeys = (Object.keys(patch) as (keyof TaskEdit)[]).filter(
+          (key) => patch[key] !== task[key],
+        );
+        if (patchKeys.length === 0) continue;
+        patches.set(task.id, {
+          task,
+          patch: Object.fromEntries(patchKeys.map((key) => [key, patch[key]])) as TaskEdit,
+        });
+      }
+
+      const added: Task[] =
+        nextTotal > current.total_parcelas
+          ? gerarParcelas(next)
+              .filter((parcela) => parcela.numero > current.total_parcelas)
+              .map((parcela) =>
+                buildParcelaTask(next, parcela.numero, parcela.data, parcela.valor, nextTotal),
+              )
+          : [];
+
+      const touchedIds = [
+        id,
+        ...patches.keys(),
+        ...removed.map((task) => task.id),
+        ...added.map((task) => task.id),
+      ];
+      beginMutation(touchedIds);
+      dispatch({ type: "updateParcelamento", id, changes: effective });
+      for (const [taskId, { patch }] of patches) {
+        dispatch({ type: "update", id: taskId, changes: patch });
+      }
+      if (removed.length > 0) {
+        dispatch({ type: "remove", ids: new Set(removed.map((task) => task.id)) });
+      }
+      if (added.length > 0) dispatch({ type: "add", tasks: added });
+
+      enqueue(id, async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          const userId = await getUserId();
+          if (!userId) throw new Error("sem usuário");
+
+          const { data, error } = await supabase
+            .from("parcelamentos")
+            .update(effective)
+            .eq("id", id)
+            .select("id");
+          if (error || !data || data.length === 0) throw new Error("parcelamento");
+
+          if (removed.length > 0) {
+            const { error: delError } = await supabase
+              .from("tarefas")
+              .delete()
+              .eq("parcelamento_id", id)
+              .eq("feito", false)
+              .gt("parcela_numero", nextTotal);
+            if (delError) throw new Error("remover");
+          }
+
+          const patchRows = [...patches.values()].map(({ task, patch }) =>
+            parcelaInsertRow({ ...task, ...patch }, userId),
+          );
+          for (let i = 0; i < patchRows.length; i += PARCELA_BATCH_SIZE) {
+            const { error: upError } = await supabase
+              .from("tarefas")
+              .upsert(patchRows.slice(i, i + PARCELA_BATCH_SIZE), { onConflict: "id" });
+            if (upError) throw new Error("atualizar");
+          }
+
+          if (added.length > 0) {
+            for (let i = 0; i < added.length; i += PARCELA_BATCH_SIZE) {
+              const batch = added
+                .slice(i, i + PARCELA_BATCH_SIZE)
+                .map((task) => parcelaInsertRow(task, userId));
+              const { error: addError } = await supabase.from("tarefas").upsert(batch, {
+                onConflict: "parcelamento_id,parcela_numero",
+                ignoreDuplicates: true,
+              });
+              if (addError) throw new Error("criar");
+            }
+            // Reconcilia com o que existe no banco (idempotência em reenvios).
+            const { data: rows } = await supabase
+              .from("tarefas")
+              .select(TASK_COLUMNS)
+              .eq("parcelamento_id", id)
+              .gt("parcela_numero", current.total_parcelas);
+            if (rows) {
+              const mapped = (rows as Record<string, unknown>[]).map(mapTaskRow);
+              const mappedIds = new Set(mapped.map((task) => task.id));
+              const stale = added.filter((task) => !mappedIds.has(task.id));
+              touch(mapped.map((task) => task.id));
+              if (stale.length > 0) {
+                dispatch({ type: "remove", ids: new Set(stale.map((task) => task.id)) });
+              }
+              dispatch({ type: "add", tasks: mapped });
+            }
+          }
+          ok = true;
+        } catch {
+          ok = false;
+        }
+        endMutation(touchedIds);
+        if (!ok) {
+          dispatch({ type: "updateParcelamento", id, changes: previous, guard: effective });
+          for (const [taskId, { task, patch }] of patches) {
+            const prevPatch = Object.fromEntries(
+              (Object.keys(patch) as (keyof TaskEdit)[]).map((key) => [key, task[key]]),
+            ) as TaskEdit;
+            dispatch({ type: "update", id: taskId, changes: prevPatch, guard: patch });
+          }
+          if (added.length > 0) {
+            dispatch({ type: "remove", ids: new Set(added.map((task) => task.id)) });
+          }
+          if (removed.length > 0) dispatch({ type: "add", tasks: removed });
+          showToast(PARCELAMENTO_EDIT_ERROR);
+          // O banco pode ter aplicado parte das mudanças: sincroniza com a verdade do servidor.
+          void revalidate();
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, getUserId, revalidate, showToast, touch],
+  );
+
+  const removeParcelamento = useCallback(
+    (id: string, options?: { removePending?: boolean }) => {
+      const parcelamento = stateRef.current.parcelamentos.find((item) => item.id === id);
+      if (!parcelamento) return;
+      const removePending = options?.removePending ?? false;
+      const linked = stateRef.current.tasks.filter((task) => task.parcelamento_id === id);
+      const removedTasks = removePending ? linked.filter((task) => !task.feito) : [];
+      const removedIds = new Set(removedTasks.map((task) => task.id));
+      const detachedIds = linked
+        .filter((task) => !removedIds.has(task.id))
+        .map((task) => task.id);
+      const ids = [id, ...linked.map((task) => task.id)];
+
+      beginMutation(ids);
+      dispatch({ type: "removeParcelamento", id, removedTaskIds: removedIds });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const supabase = createClient();
+          let pendingOk = true;
+          if (removePending) {
+            const { error } = await supabase
+              .from("tarefas")
+              .delete()
+              .eq("parcelamento_id", id)
+              .eq("feito", false);
+            pendingOk = !error;
+          }
+          if (pendingOk) {
+            const { error } = await supabase.from("parcelamentos").delete().eq("id", id);
+            ok = !error;
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation(ids);
+        if (!ok) {
+          dispatch({
+            type: "restoreParcelamento",
+            parcelamento,
+            removedTasks,
+            linkedTaskIds: new Set(detachedIds),
+          });
+          showToast(PARCELAMENTO_DELETE_ERROR);
+          void revalidate();
+        }
+      })();
+    },
+    [beginMutation, endMutation, revalidate, showToast],
+  );
+
   const stateValue = useMemo<StateValue>(
     () => ({
       tasks: state.tasks,
@@ -2378,6 +2965,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       habitos: state.habitos,
       registros: state.registros,
       recorrencias: state.recorrencias,
+      parcelamentos: state.parcelamentos,
       status: state.status,
       today: state.today,
     }),
@@ -2388,6 +2976,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       state.habitos,
       state.registros,
       state.recorrencias,
+      state.parcelamentos,
       state.status,
       state.today,
     ],
@@ -2414,6 +3003,9 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       updateRecorrencia,
       removeRecorrencia,
       toggleRecorrencia,
+      addParcelamento,
+      updateParcelamento,
+      removeParcelamento,
       refetch,
     }),
     [
@@ -2436,6 +3028,9 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       updateRecorrencia,
       removeRecorrencia,
       toggleRecorrencia,
+      addParcelamento,
+      updateParcelamento,
+      removeParcelamento,
       refetch,
     ],
   );

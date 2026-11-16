@@ -18,6 +18,7 @@ export function useTasks() {
     habitos,
     registros,
     recorrencias,
+    parcelamentos,
     status,
     today,
   } = useTasksState();
@@ -40,6 +41,9 @@ export function useTasks() {
     updateRecorrencia,
     removeRecorrencia,
     toggleRecorrencia,
+    addParcelamento,
+    updateParcelamento,
+    removeParcelamento,
     refetch,
   } = useTasksActions();
 
@@ -59,6 +63,7 @@ export function useTasks() {
       habitos,
       registros,
       recorrencias,
+      parcelamentos,
       status,
       today,
       toggle,
@@ -78,6 +83,9 @@ export function useTasks() {
       updateRecorrencia,
       removeRecorrencia,
       toggleRecorrencia,
+      addParcelamento,
+      updateParcelamento,
+      removeParcelamento,
       refetch,
     }),
     [
@@ -87,6 +95,7 @@ export function useTasks() {
       habitos,
       registros,
       recorrencias,
+      parcelamentos,
       status,
       today,
       toggle,
@@ -106,6 +115,9 @@ export function useTasks() {
       updateRecorrencia,
       removeRecorrencia,
       toggleRecorrencia,
+      addParcelamento,
+      updateParcelamento,
+      removeParcelamento,
       refetch,
     ],
   );
