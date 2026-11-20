@@ -4,14 +4,24 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ParcelamentoSheet } from "@/components/parcelamento-sheet";
 import { Money } from "@/components/privacy-provider";
+import { TextField } from "@/components/text-field";
 import { useTasks } from "@/components/use-tasks";
+import { isValidISODate, todayISO } from "@/lib/dates";
 import {
   dataDaParcela,
   formatDataCompleta,
   itensDoParcelamento,
   resumo,
 } from "@/lib/installments";
+import { parseMoney, roundMoney } from "@/lib/money";
 import type { Task } from "@/lib/types";
+
+function formatMoneyInput(valor: number): string {
+  return valor.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 function ParcelaCheck({ task, label }: { task: Task; label: string }) {
   const { toggle } = useTasks();
@@ -62,9 +72,13 @@ export function ParcelamentoDetailSheet({
   parcelamentoId: string;
   onClose: () => void;
 }) {
-  const { parcelamentos, tasks, removeParcelamento } = useTasks();
+  const { parcelamentos, tasks, today, removeParcelamento, quitarParcelamento } =
+    useTasks();
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [quitarOpen, setQuitarOpen] = useState(false);
+  const [quitarValorText, setQuitarValorText] = useState("");
+  const [quitarData, setQuitarData] = useState("");
 
   const parc = parcelamentos.find((item) => item.id === parcelamentoId);
 
@@ -96,8 +110,15 @@ export function ParcelamentoDetailSheet({
         task,
       });
     }
-    return lista;
+    return parc.quitado_em ? lista.filter((row) => row.task) : lista;
   }, [parc, linked]);
+
+  // Parcelas pendentes (itens ainda não pagos): base da quitação antecipada.
+  const pendingRows = useMemo(() => rows.filter((row) => row.task && !row.task.feito), [rows]);
+  const pendingSum = useMemo(
+    () => roundMoney(pendingRows.reduce((acc, row) => acc + row.valor, 0)),
+    [pendingRows],
+  );
 
   useEffect(() => {
     if (!parc) onClose();
@@ -108,7 +129,8 @@ export function ParcelamentoDetailSheet({
     document.body.style.overflow = "hidden";
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape" || editing) return;
-      if (confirmDelete) setConfirmDelete(false);
+      if (quitarOpen) setQuitarOpen(false);
+      else if (confirmDelete) setConfirmDelete(false);
       else onClose();
     }
     window.addEventListener("keydown", onKey);
@@ -116,9 +138,28 @@ export function ParcelamentoDetailSheet({
       document.body.style.overflow = originalOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [onClose, editing, confirmDelete]);
+  }, [onClose, editing, confirmDelete, quitarOpen]);
 
   if (typeof document === "undefined" || !parc || !summary) return null;
+
+  function openQuitar() {
+    setQuitarValorText(formatMoneyInput(pendingSum));
+    setQuitarData(today ?? todayISO());
+    setQuitarOpen(true);
+  }
+
+  const quitarParsed = quitarValorText.trim() === "" ? null : parseMoney(quitarValorText);
+  const quitarValorValido = quitarParsed !== null && quitarParsed >= 0;
+  const quitarDataValida = isValidISODate(quitarData);
+  const quitarDiferenca =
+    quitarParsed !== null && quitarParsed >= 0 ? roundMoney(pendingSum - quitarParsed) : null;
+
+  function handleQuitar(event: React.FormEvent) {
+    event.preventDefault();
+    if (!parc || !quitarValorValido || quitarParsed === null || !quitarDataValida) return;
+    quitarParcelamento(parc.id, quitarParsed, quitarData);
+    setQuitarOpen(false);
+  }
 
   function handleDelete(removePending: boolean) {
     if (!parc) return;
@@ -221,7 +262,7 @@ export function ParcelamentoDetailSheet({
           >
             Excluir
           </button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -229,21 +270,124 @@ export function ParcelamentoDetailSheet({
             >
               Fechar
             </button>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="flex min-h-12 items-center justify-center py-1"
-            >
-              <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-primary px-6 text-on-primary">
-                Editar
-              </span>
-            </button>
+            {!summary.quitado && pendingRows.length > 0 && (
+              <button
+                type="button"
+                onClick={openQuitar}
+                className="flex min-h-12 items-center justify-center py-1"
+              >
+                <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
+                  Quitar o restante
+                </span>
+              </button>
+            )}
+            {!summary.quitado && (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="flex min-h-12 items-center justify-center py-1"
+              >
+                <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-primary px-6 text-on-primary">
+                  Editar
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {editing && (
         <ParcelamentoSheet parcelamento={parc} onClose={() => setEditing(false)} />
+      )}
+
+      {quitarOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+          <div
+            className="animate-fade-in fixed inset-0 bg-scrim/32"
+            onClick={() => setQuitarOpen(false)}
+          />
+          <form
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="quitar-title"
+            aria-describedby="quitar-desc"
+            noValidate
+            onSubmit={handleQuitar}
+            className="animate-dialog-in relative z-[90] max-h-[90dvh] w-full max-w-[380px] overflow-y-auto rounded-xl bg-surface-container-high p-6 text-on-surface"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="quitar-title" className="type-headline-small text-on-surface">
+              Quitar o restante
+            </h3>
+            <p
+              id="quitar-desc"
+              className="type-body-medium mt-3 text-on-surface-variant tabular-nums"
+            >
+              Você deve <Money value={pendingSum} /> em {pendingRows.length}{" "}
+              {pendingRows.length === 1 ? "parcela" : "parcelas"}.
+            </p>
+
+            <div className="mt-4 space-y-4">
+              <TextField
+                id="quitar-valor"
+                label="Valor total pago"
+                prefix="R$"
+                inputMode="decimal"
+                placeholder="0,00"
+                containerClass="bg-surface-container-high"
+                value={quitarValorText}
+                error={!quitarValorValido ? "Informe um valor válido." : undefined}
+                onChange={(event) => setQuitarValorText(event.target.value)}
+              />
+              <TextField
+                id="quitar-data"
+                type="date"
+                label="Data do pagamento"
+                containerClass="bg-surface-container-high"
+                value={quitarData}
+                error={!quitarDataValida ? "Informe uma data válida." : undefined}
+                onChange={(event) => setQuitarData(event.target.value)}
+              />
+            </div>
+
+            {quitarDiferenca !== null && (
+              <p
+                aria-live="polite"
+                className={`type-title-small mt-4 tabular-nums ${
+                  quitarDiferenca < 0 ? "text-error" : "text-primary"
+                }`}
+              >
+                {quitarDiferenca < 0 ? "Acréscimo: " : "Economia: "}
+                <Money value={Math.abs(quitarDiferenca)} />
+              </p>
+            )}
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setQuitarOpen(false)}
+                className="state-layer type-label-large flex min-h-12 items-center justify-center rounded-full px-4 text-primary"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={!quitarValorValido || !quitarDataValida}
+                className="flex min-h-12 items-center justify-center py-1 disabled:pointer-events-none"
+              >
+                <span
+                  className={`state-layer type-label-large flex h-10 items-center justify-center rounded-full px-6 ${
+                    !quitarValorValido || !quitarDataValida
+                      ? "bg-on-surface/12 text-on-surface/38"
+                      : "bg-primary text-on-primary"
+                  }`}
+                >
+                  Quitar
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {confirmDelete && (

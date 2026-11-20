@@ -4,11 +4,12 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { EtiquetaSelectField } from "@/components/etiqueta-select-field";
 import { CheckIcon, ExpandMoreIcon } from "@/components/icons";
-import { usePrivacy } from "@/components/privacy-provider";
+import { Money, usePrivacy } from "@/components/privacy-provider";
 import { useTasksActions, useTasksState } from "@/components/tasks-provider";
 import { TextField } from "@/components/text-field";
 import { isValidISODate } from "@/lib/dates";
 import { parseMoney } from "@/lib/money";
+import { hasValue } from "@/lib/plans";
 import type { Plan, Task, TipoValor } from "@/lib/types";
 
 const VALUE_TYPES: { value: TipoValor; label: string }[] = [
@@ -138,9 +139,12 @@ function formatInitialMoney(valor: number | null): string {
 export function EditTaskSheet({
   task,
   onClose,
+  focusPaid = false,
 }: {
   task: Task;
   onClose: () => void;
+  /** Abre já com o foco no campo "Valor pago" (usado pelo aviso "Corrigir"). */
+  focusPaid?: boolean;
 }) {
   const { plans, etiquetas } = useTasksState();
   const { updateTask } = useTasksActions();
@@ -153,6 +157,22 @@ export function EditTaskSheet({
   const [planoId, setPlanoId] = useState(task.plano_id ?? "");
   const [etiquetaId, setEtiquetaId] = useState(task.etiqueta_id ?? "");
   const [submitted, setSubmitted] = useState(false);
+
+  // "Valor pago" só existe para item feito e com valor.
+  const showPaid = task.feito && hasValue(task);
+  const [paidText, setPaidText] = useState(() =>
+    formatInitialMoney(task.valor_pago ?? task.valor),
+  );
+  const [paidTouched, setPaidTouched] = useState(false);
+
+  useEffect(() => {
+    if (!focusPaid || !showPaid) return;
+    const input = document.getElementById("edit-valor-pago");
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+      input.select();
+    }
+  }, [focusPaid, showPaid]);
 
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
@@ -176,7 +196,18 @@ export function EditTaskSheet({
   const parsedValor = hasValor ? parseMoney(trimmedValor) : null;
   const invalidValor = hasValor && (parsedValor === null || parsedValor <= 0);
 
-  const canSave = trimmedTitulo !== "" && validData && !invalidValor;
+  // Valor pago: vazio volta ao previsto (nulo); aceita 0; não aceita negativo.
+  const trimmedPaid = paidText.trim();
+  const paidParsed = trimmedPaid === "" ? null : parseMoney(trimmedPaid);
+  const invalidPaid =
+    showPaid &&
+    paidTouched &&
+    trimmedPaid !== "" &&
+    (paidParsed === null || paidParsed < 0);
+  const previstoShown =
+    parsedValor !== null && parsedValor > 0 ? parsedValor : (task.valor ?? 0);
+
+  const canSave = trimmedTitulo !== "" && validData && !invalidValor && !invalidPaid;
 
   function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -196,6 +227,8 @@ export function EditTaskSheet({
       tipo: nextTipo,
       plano_id: nextPlanoId,
       etiqueta_id: nextEtiquetaId,
+      // Editar só o previsto NÃO mexe no valor pago; ele muda apenas se o campo foi tocado.
+      ...(showPaid && paidTouched ? { valor_pago: paidParsed } : {}),
     });
     onClose();
   }
@@ -266,6 +299,27 @@ export function EditTaskSheet({
             onChange={setTipo}
             disabled={!hasValor}
           />
+
+          {showPaid && (
+            <TextField
+              id="edit-valor-pago"
+              label={task.tipo === "entrada" ? "Valor recebido" : "Valor pago"}
+              prefix="R$"
+              inputMode="decimal"
+              placeholder="0,00"
+              value={paidText}
+              supportingText={
+                <>
+                  Previsto: <Money value={previstoShown} />
+                </>
+              }
+              error={invalidPaid ? "Informe um valor válido." : undefined}
+              onChange={(event) => {
+                setPaidText(event.target.value);
+                setPaidTouched(true);
+              }}
+            />
+          )}
 
           <PlanSelectField
             id="edit-plano"

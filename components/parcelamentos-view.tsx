@@ -15,6 +15,7 @@ import {
   totalGeral,
   type ResumoParcelamento,
 } from "@/lib/installments";
+import { economiaTotal } from "@/lib/plans";
 import type { Etiqueta, Parcelamento } from "@/lib/types";
 
 type Card = {
@@ -97,12 +98,25 @@ function ParcelamentoCard({
             </div>
           </>
         ) : (
-          <p className="type-body-small mt-2.5 text-on-surface-variant tabular-nums">
-            Quitado
-            {summary.ultimaData
-              ? ` · última em ${formatDataCompleta(summary.ultimaData)}`
-              : ""}
-          </p>
+          <>
+            <p className="type-body-small mt-2.5 text-on-surface-variant tabular-nums">
+              {summary.quitadoEm
+                ? `Quitado em ${formatDataCompleta(summary.quitadoEm)}`
+                : `Quitado${
+                    summary.ultimaData
+                      ? ` · última em ${formatDataCompleta(summary.ultimaData)}`
+                      : ""
+                  }`}
+            </p>
+            {summary.pagou !== null &&
+              summary.previsto !== null &&
+              summary.pagou < summary.previsto && (
+                <p className="type-body-small mt-0.5 text-on-surface-variant tabular-nums">
+                  Pagou <Money value={summary.pagou} /> de{" "}
+                  <Money value={summary.previsto} />
+                </p>
+              )}
+          </>
         )}
       </button>
     </li>
@@ -115,7 +129,7 @@ export function ParcelamentosView() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [paidOpen, setPaidOpen] = useState(false);
 
-  const { open, paid, total } = useMemo(() => {
+  const { open, paid, total, economia } = useMemo(() => {
     const cards: Card[] = parcelamentos.map((parcelamento) => ({
       parcelamento,
       summary: resumo(parcelamento, tasks),
@@ -133,6 +147,7 @@ export function ParcelamentosView() {
       open: cards.filter((c) => !c.summary.quitado).sort(byProxima),
       paid: cards.filter((c) => c.summary.quitado).sort(byProxima),
       total: totalGeral(parcelamentos, tasks),
+      economia: economiaTotal(tasks.filter((task) => task.parcelamento_id != null)),
     };
   }, [parcelamentos, tasks, etiquetas]);
 
@@ -202,6 +217,14 @@ export function ParcelamentosView() {
               ? "parcela restante"
               : "parcelas restantes"}
           </p>
+          {economia > 0 && (
+            <p className="type-body-medium mt-3 border-t border-outline-variant/60 pt-2 text-on-surface tabular-nums">
+              Economizado em descontos:{" "}
+              <span className="type-label-large text-primary">
+                <Money value={economia} />
+              </span>
+            </p>
+          )}
         </section>
       ) : (
         <section className="flex flex-col items-center rounded-lg bg-surface-container-low px-6 py-8 text-center">
@@ -213,6 +236,14 @@ export function ParcelamentosView() {
             Cadastre um parcelamento para acompanhar o que ainda falta pagar.
           </p>
           {parcelamentos.length === 0 && <div className="mt-4">{newButton}</div>}
+          {economia > 0 && (
+            <p className="type-body-medium mt-4 text-on-surface-variant tabular-nums">
+              Economizado em descontos:{" "}
+              <span className="type-label-large text-primary">
+                <Money value={economia} />
+              </span>
+            </p>
+          )}
         </section>
       )}
 

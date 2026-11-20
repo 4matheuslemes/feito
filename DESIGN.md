@@ -200,6 +200,27 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Tela `/parcelamentos` (`components/parcelamentos-view.tsx`, `components/parcelamento-sheet.tsx`, `components/parcelamento-detail-sheet.tsx`):** Cabeçalho com título `"Dívidas"` em `headline-medium` e botão preenchido `"Novo parcelamento"`. Cartão de topo `"Quanto ainda devo"` com o total devido em `headline-small` (`<Money/>`) e texto de apoio `"em X parcelamentos, Y parcelas restantes"`. Cartões em `surface-container-low` (canto 16px) com ícone de 16px da etiqueta, `"X de Y pagas"`, barra linear de 4px, `"Restam N parcelas, R$ ..."`, `"Última em DD/MM/AAAA"` e `"Próxima: DD/MM, R$ ..."`. Quitados ficam em seção recolhível `"Quitados"`. Tocar abre a folha de detalhe com todas as parcelas (marcáveis como pagas) e ações `"Editar"` e `"Excluir"` (com opções de manter ou apagar parcelas pendentes).
 - **Linha na Home (`components/debts-home-card.tsx`):** Exibida abaixo dos cartões de planos apenas quando há ao menos um parcelamento não quitado (`"Dívidas: restam R$ ..."` com `<Money/>`), levando a `/parcelamentos`.
 
+## 18. Previsto x realizado
+
+- **Marcar como feito (`components/tasks-provider.tsx`):** A mesma gravação define `feito = true`, `feito_em` (data local de hoje) e, se o item tiver valor e `valor_pago` nulo, `valor_pago = valor`. Desmarcar zera `feito`, `feito_em` e `valor_pago`. Editar o valor previsto de um item feito não altera `valor_pago`.
+- **Aviso ao marcar item com valor (`components/toast.tsx`):** Snackbar de 6 segundos com `"Pago R$ 374,00"` (saída) ou `"Recebido R$ 500,00"` (entrada), seguindo o modo discreto, e ação de texto `"Corrigir"` (botão focável por teclado, `inverse-primary`) que abre a folha de edição já focada em `"Valor pago"` (`components/correct-paid-host.tsx`). Nunca bloqueia: o check continua instantâneo.
+- **Folha de edição e item:** Itens feitos com valor mostram o campo `"Valor pago"` (`"Valor recebido"` em entradas) com apoio `"Previsto: R$ ..."` (aceita 0; vazio volta ao previsto). No `TaskItem`, valor pago diferente do previsto aparece no lugar do previsto, com `"previsto R$ ..."` em `body-small` abaixo (somente no modo não compacto).
+- **Helpers (`lib/plans.ts`):** `valorEfetivo`, `saldoRealizado`, `projecaoAtualizada`, `economiaTotal` (só saídas com `valor_pago < valor`), `somaRealizada` e `hasFeitoComValor`.
+- **Detalhe do plano:** Com ao menos um item feito com valor, exibe `"Realizado até agora"`, `"Projeção atualizada ao fim do plano"` (diferença sobre o projetado original: `primary` se melhor, `error` se pior) e `"Economizado em descontos"` (quando maior que zero); o `WeekSummary` do detalhe ganha a linha `"Realizado"` (prop `showRealized`, sem afetar Home nem Agenda).
+- **Dívidas:** `/parcelamentos` mostra `"Economizado em descontos: R$ ..."` sob `"Quanto ainda devo"`. Parcelamento com `quitado_em` é quitado (restante 0), fica em `"Quitados"` com `"Quitado em DD/MM/AAAA"` e `"Pagou R$ X de R$ Y"` quando há economia. A folha de detalhe tem `"Quitar o restante"` (diálogo com valor total pago, data do pagamento e `"Economia"`/`"Acréscimo"` ao vivo) que chama `supabase.rpc("quitar_parcelamento", { p_id, p_valor, p_data })` de forma otimista, com reversão e aviso em caso de erro. Não existe reabrir.
+
+## 19. Check-in semanal
+
+- **Regra da semana (`lib/checkin.ts`):** `semanaDoCheckin(hojeISO, checkins, planoId)` retorna a segunda-feira da semana atual quando hoje é domingo (se ainda não houver check-in daquela semana), a segunda-feira da semana anterior quando hoje é segunda-feira e o check-in anterior não foi feito, e `null` nos demais dias. O plano ativo padrão da Home (`escolherPlanoDoCheckin`) é o plano ativo com mais itens com valor (desempatando por `data_fim` mais próxima).
+- **Cartão na Home (`components/checkin-home-card.tsx`):** Exibido abaixo do cabeçalho em `secondary-container` apenas quando `semanaDoCheckin` retorna uma semana para o plano ativo escolhido: `"Check-in de 16 a 22 de novembro"` com botão de texto `"Fazer agora"` apontando para `/checkin?semana=<segunda>&plano=<id>`.
+- **Tela `/checkin` (`components/checkin-view.tsx`):** Cabeçalho com título `"Check-in"` e o intervalo da semana, seletor de plano (quando há mais de um plano ativo) e cartões `surface-container-low` (canto 16px, espaçamento 12px):
+  * **Pendentes da semana:** itens do plano com `data <= fimSemana` e `feito = false`, com seleção circular para marcar como feito, valor (`<Money/>`) e botão `"Adiar"` (menu com `"Para segunda"` e `"Para amanhã"`). Quando vazio, exibe `"Tudo feito nesta semana."` com ícone de visto.
+  * **Saldo na conta:** campo obrigatório `"Quanto você tem hoje?"` (`R$`) com texto de apoio `"Some o que estiver disponível na conta."`.
+  * **Comparação ao vivo:** `"Projetado ao fim da semana"`, `"Realizado (itens marcados)"`, `"Informado (sua conta)"` e destaque `"Diferença: informado menos projetado"` (`"R$ X acima do projetado"` em `primary`, `"R$ X abaixo do projetado"` em `error` ou `"Exatamente como projetado"`).
+  * **Observação:** campo multilinha opcional (até 300 caracteres).
+  * **Ação e Histórico:** botão preenchido `"Salvar check-in"` (ou `"Atualizar check-in"` quando já existe registro para a semana), gravando via `saveCheckin` (upsert otimista) e voltando à Home com o aviso `"Check-in salvo"`. Abaixo, lista os últimos 8 check-ins do plano (tocáveis para abrir aquela semana); também acessível pelo menu de Ajustes e pelo detalhe do plano (`"Fazer check-in"` + histórico).
+
+
 
 
 

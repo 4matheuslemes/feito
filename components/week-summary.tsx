@@ -1,7 +1,12 @@
 "use client";
 
 import { Money } from "@/components/privacy-provider";
-import { summarizeTasks, type PlanProjection } from "@/lib/plans";
+import {
+  hasFeitoComValor,
+  somaRealizada,
+  summarizeTasks,
+  type PlanProjection,
+} from "@/lib/plans";
 import type { Plan, Task } from "@/lib/types";
 
 export type WeekSummaryProps = {
@@ -13,6 +18,8 @@ export type WeekSummaryProps = {
   planProjectedBalance?: number;
   /** Saldos projetados por plano para os planos com itens com valor na janela (Home e Agenda). */
   planProjections?: readonly PlanProjection[];
+  /** Detalhe do plano: acrescenta a linha "Realizado" quando há itens feitos com valor. */
+  showRealized?: boolean;
   className?: string;
 };
 
@@ -22,10 +29,13 @@ export function WeekSummary({
   plan,
   planProjectedBalance,
   planProjections,
+  showRealized = false,
   className = "",
 }: WeekSummaryProps) {
   const summary = summarizeTasks(tasks);
   if (summary.comValor === 0) return null;
+
+  const realizado = showRealized && hasFeitoComValor(tasks) ? somaRealizada(tasks) : null;
 
   const saldoClass =
     summary.saldo < 0
@@ -70,6 +80,19 @@ export function WeekSummary({
             <Money value={summary.saldo} signed />
           </span>
         </span>
+
+        {realizado !== null && (
+          <span>
+            <span className="text-on-surface-variant">Realizado: </span>
+            <span
+              className={`type-label-medium ${
+                realizado < 0 ? "text-error" : realizado > 0 ? "text-primary" : "text-on-surface"
+              }`}
+            >
+              <Money value={realizado} signed />
+            </span>
+          </span>
+        )}
       </div>
 
       {showPlanBalance && (

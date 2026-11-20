@@ -205,6 +205,15 @@ export function AppHeader() {
               </Link>
 
               <Link
+                href="/checkin"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <TaskAltIcon size={24} className="text-on-surface-variant" />
+                <span className="type-body-large">Check-in</span>
+              </Link>
+
+              <Link
                 href="/habitos"
                 onClick={() => setOpen(false)}
                 className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"

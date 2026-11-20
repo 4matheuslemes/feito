@@ -48,6 +48,14 @@ function TaskItemBase({
   const showMoney = hasValue(task);
   const moneyClass =
     task.tipo === "entrada" ? "text-primary" : "text-on-surface-variant";
+  // Item feito com valor pago diferente do previsto: mostra o real (e o previsto embaixo, se não compacto).
+  const paidValue =
+    task.feito &&
+    task.valor_pago !== null &&
+    task.valor_pago !== undefined &&
+    task.valor_pago !== task.valor
+      ? task.valor_pago
+      : null;
 
   const uncheckedBorderClass =
     tone === "error"
@@ -157,12 +165,21 @@ function TaskItemBase({
       )}
 
       {showMoney && (
-        <span
-          className={`${
-            compact ? "type-body-small" : "type-label-large"
-          } shrink-0 whitespace-nowrap pr-1 tabular-nums ${moneyClass}`}
-        >
-          <Money value={task.valor} tipo={task.tipo} />
+        <span className="flex shrink-0 flex-col items-end pr-1">
+          <span
+            className={`${
+              compact ? "type-body-small" : "type-label-large"
+            } whitespace-nowrap tabular-nums ${moneyClass}`}
+          >
+            <Money value={paidValue ?? task.valor} tipo={task.tipo} />
+          </span>
+          {!compact && paidValue !== null && (
+            <span
+              className={`type-body-small whitespace-nowrap tabular-nums ${secondaryTextClass}`}
+            >
+              previsto <Money value={task.valor} />
+            </span>
+          )}
         </span>
       )}
 

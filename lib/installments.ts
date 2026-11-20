@@ -34,6 +34,8 @@ export function mapParcelamentoRow(row: Record<string, unknown>): Parcelamento {
     plano_id: toStringOrNull(row.plano_id),
     etiqueta_id: toStringOrNull(row.etiqueta_id),
     ativo: row.ativo !== false,
+    quitado_em: toStringOrNull(row.quitado_em),
+    valor_quitacao: toNumber(row.valor_quitacao),
     criado_em: typeof row.criado_em === "string" ? row.criado_em : undefined,
   };
 }
@@ -120,6 +122,12 @@ export type ResumoParcelamento = {
   ultimaData: string | null;
   quitado: boolean;
   progresso: number;
+  /** Data da quitação antecipada (parcelamento com `quitado_em`), senão null. */
+  quitadoEm: string | null;
+  /** Total pago na quitação antecipada. */
+  pagou: number | null;
+  /** Valor previsto das parcelas que a quitação substituiu (para mostrar a economia). */
+  previsto: number | null;
 };
 
 /** Itens (tarefas) que pertencem ao parcelamento. */
@@ -133,10 +141,27 @@ export function itensDoParcelamento(
 }
 
 export function resumo(
-  parc: Pick<Parcelamento, "id"> & ParcelamentoBase,
+  parc: Pick<Parcelamento, "id" | "quitado_em" | "valor_quitacao"> & ParcelamentoBase,
   itens: readonly Task[],
 ): ResumoParcelamento {
   const doParc = itensDoParcelamento(parc.id, itens);
+
+  // Quitado de uma vez: nada a pagar, nada restante.
+  if (parc.quitado_em) {
+    const quitacao = doParc.find((item) => item.feito && item.titulo.endsWith("(quitação)"));
+    return {
+      pagas: parc.total_parcelas,
+      restantes: 0,
+      valorRestante: 0,
+      proxima: null,
+      ultimaData: parc.quitado_em,
+      quitado: true,
+      progresso: 1,
+      quitadoEm: parc.quitado_em,
+      pagou: parc.valor_quitacao ?? null,
+      previsto: quitacao?.valor ?? null,
+    };
+  }
   const porNumero = new Map<number, Task>();
   for (const item of doParc) {
     if (item.parcela_numero == null) continue;
@@ -183,6 +208,9 @@ export function resumo(
     ultimaData,
     quitado,
     progresso: parc.total_parcelas > 0 ? Math.min(1, pagas / parc.total_parcelas) : 0,
+    quitadoEm: null,
+    pagou: null,
+    previsto: null,
   };
 }
 

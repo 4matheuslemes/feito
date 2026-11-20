@@ -1,4 +1,5 @@
 import { AppHeader } from "@/components/app-header";
+import { CorrectPaidHost } from "@/components/correct-paid-host";
 import { FloatingNav } from "@/components/floating-nav";
 import { PrivacyProvider } from "@/components/privacy-provider";
 import { ServiceWorkerRegistrar } from "@/components/push-settings";
@@ -16,6 +17,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </main>
           <FloatingNav />
         </div>
+        <CorrectPaidHost />
       </TasksProvider>
     </PrivacyProvider>
   );

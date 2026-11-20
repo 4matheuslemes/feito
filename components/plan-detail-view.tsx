@@ -18,19 +18,26 @@ import { Money } from "@/components/privacy-provider";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import { WeekSummary } from "@/components/week-summary";
+import { semanaDoCheckin } from "@/lib/checkin";
 import {
   addDaysISO,
+  endOfWeekISO,
   formatDateRange,
   formatLongBR,
   parseISODate,
   startOfWeekISO,
 } from "@/lib/dates";
+import { roundMoney } from "@/lib/money";
 import {
   buildLedger,
   countdownLabel,
+  economiaTotal,
   groupByWeek,
+  hasFeitoComValor,
   ledgerBalance,
   planProgress,
+  projecaoAtualizada,
+  saldoRealizado,
   summarizeTasks,
 } from "@/lib/plans";
 
@@ -54,8 +61,17 @@ export function PlanDetailView() {
   const router = useRouter();
   const planId = params?.id ?? "";
 
-  const { tasks, plans, status, today, toggle, remove, removePlan, refetch } =
-    useTasks();
+  const {
+    tasks,
+    plans,
+    checkins,
+    status,
+    today,
+    toggle,
+    remove,
+    removePlan,
+    refetch,
+  } = useTasks();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -96,7 +112,24 @@ export function PlanDetailView() {
     [tasks, plan],
   );
 
-  const { progress, summary, ledger, finalBalance, weeks } = useMemo(() => {
+  const planCheckins = useMemo(
+    () =>
+      plan
+        ? checkins
+            .filter((item) => item.plano_id === plan.id)
+            .sort((a, b) =>
+              a.semana_inicio > b.semana_inicio
+                ? -1
+                : a.semana_inicio < b.semana_inicio
+                  ? 1
+                  : 0,
+            )
+            .slice(0, 8)
+        : [],
+    [checkins, plan],
+  );
+
+  const { progress, summary, ledger, finalBalance, weeks, realized } = useMemo(() => {
     if (!plan) {
       return {
         progress: { done: 0, total: 0 },
@@ -110,15 +143,29 @@ export function PlanDetailView() {
         ledger: new Map(),
         finalBalance: 0,
         weeks: [],
+        realized: null,
       };
     }
     const builtLedger = buildLedger([plan], planTasks);
+    const endLimit = plan.data_fim ?? "9999-12-31";
+    const projecao = projecaoAtualizada(plan, planTasks, endLimit);
+    const original = ledgerBalance(builtLedger, plan, endLimit);
+    const economia = economiaTotal(planTasks);
     return {
       progress: planProgress(planTasks),
       summary: summarizeTasks(planTasks),
       ledger: builtLedger,
       finalBalance: ledgerBalance(builtLedger, plan, "9999-12-31"),
       weeks: groupByWeek(planTasks),
+      // Previsto x realizado: só quando há ao menos um item feito com valor.
+      realized: hasFeitoComValor(planTasks)
+        ? {
+            ate: saldoRealizado(plan, planTasks, "9999-12-31"),
+            projecao,
+            diferenca: Math.round((projecao - original) * 100) / 100,
+            economia,
+          }
+        : null,
     };
   }, [plan, planTasks]);
 
@@ -294,13 +341,128 @@ export function PlanDetailView() {
           </div>
         </div>
 
+        {realized && (
+          <div className="type-body-medium mt-3 grid grid-cols-2 gap-3 border-t border-outline-variant/60 pt-3 tabular-nums">
+            <div>
+              <p className="type-body-small text-on-surface-variant">
+                Realizado até agora
+              </p>
+              <p
+                className={`type-title-small mt-0.5 ${
+                  realized.ate < 0 ? "text-error" : "text-on-surface"
+                }`}
+              >
+                <Money value={realized.ate} />
+              </p>
+            </div>
+
+            <div>
+              <p className="type-body-small text-on-surface-variant">
+                Projeção atualizada ao fim do plano
+              </p>
+              <p
+                className={`type-title-small mt-0.5 ${
+                  realized.projecao < 0 ? "text-error" : "text-on-surface"
+                }`}
+              >
+                <Money value={realized.projecao} />
+              </p>
+              {realized.diferenca !== 0 && (
+                <p
+                  className={`type-body-small mt-0.5 ${
+                    realized.diferenca > 0 ? "text-primary" : "text-error"
+                  }`}
+                >
+                  <Money value={realized.diferenca} signed />{" "}
+                  <span className="text-on-surface-variant">sobre o projetado</span>
+                </p>
+              )}
+            </div>
+
+            {realized.economia > 0 && (
+              <div className="col-span-2">
+                <p className="type-body-small text-on-surface-variant">
+                  Economizado em descontos
+                </p>
+                <p className="type-title-small mt-0.5 text-primary">
+                  <Money value={realized.economia} />
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {summary.semValor > 0 && (
           <p className="type-body-small mt-3 border-t border-outline-variant/60 pt-2 text-on-surface-variant tabular-nums">
             {summary.semValor}{" "}
             {summary.semValor === 1 ? "item sem valor" : "itens sem valor"}
           </p>
         )}
+
+        <div className="mt-3 flex justify-end border-t border-outline-variant/60 pt-3">
+          <Link
+            href={`/checkin?semana=${
+              semanaDoCheckin(today, checkins, plan.id) ?? currentWeekStart
+            }&plano=${plan.id}`}
+            className="state-layer type-label-large inline-flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container"
+          >
+            Fazer check-in
+          </Link>
+        </div>
       </section>
+
+      {planCheckins.length > 0 && (
+        <section
+          aria-label="Histórico de check-ins"
+          className="rounded-lg bg-surface-container-low p-4 text-on-surface"
+        >
+          <h2 className="type-title-medium text-on-surface">
+            Histórico de check-ins
+          </h2>
+          <ul className="mt-2 divide-y divide-outline-variant">
+            {planCheckins.map((item) => {
+              const diff = roundMoney(
+                item.saldo_informado - item.saldo_projetado,
+              );
+              const diffClass =
+                diff > 0
+                  ? "text-primary"
+                  : diff < 0
+                    ? "text-error"
+                    : "text-on-surface-variant";
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={`/checkin?semana=${item.semana_inicio}&plano=${plan.id}`}
+                    className="state-layer -mx-2 flex min-h-14 w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left"
+                  >
+                    <div className="min-w-0">
+                      <p className="type-body-large text-on-surface">
+                        {formatDateRange(
+                          item.semana_inicio,
+                          endOfWeekISO(item.semana_inicio),
+                        )}
+                      </p>
+                      <p className="type-body-small text-on-surface-variant tabular-nums">
+                        Informado: <Money value={item.saldo_informado} />
+                      </p>
+                    </div>
+                    <span
+                      className={`type-label-large shrink-0 tabular-nums ${diffClass}`}
+                    >
+                      {diff === 0 ? (
+                        "No projetado"
+                      ) : (
+                        <Money value={diff} signed />
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {weeks.length > 0 && (
         <div className="flex justify-end">
@@ -369,6 +531,7 @@ export function PlanDetailView() {
                       tasks={week.tasks}
                       plan={plan}
                       planProjectedBalance={weekProjected}
+                      showRealized
                     />
 
                     {week.days.map(([date, items]) => {

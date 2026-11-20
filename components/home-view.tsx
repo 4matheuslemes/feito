@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
+import { CheckinHomeCard } from "@/components/checkin-home-card";
 import { DayCard } from "@/components/day-card";
 import { DebtsHomeCard } from "@/components/debts-home-card";
 import { HabitsHomeCard } from "@/components/habits-home-card";
@@ -291,6 +292,9 @@ export function HomeView() {
           </div>
         </div>
       </section>
+
+      {/* Check-in semanal (domingo, ou segunda quando pendente) */}
+      <CheckinHomeCard />
 
       {/* Hábitos ativos na semana atual */}
       <HabitsHomeCard />

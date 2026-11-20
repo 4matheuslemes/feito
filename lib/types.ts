@@ -32,6 +32,10 @@ export type Task = {
   recorrencia_id?: string | null;
   parcelamento_id?: string | null;
   parcela_numero?: number | null;
+  /** Quanto foi realmente pago/recebido (pode diferir do previsto em `valor`). */
+  valor_pago?: number | null;
+  /** Data local (YYYY-MM-DD) em que o item foi marcado como feito. */
+  feito_em?: string | null;
   /** Sempre positivo; o sentido vem de `tipo`. null quando o item não tem valor. */
   valor: number | null;
   tipo: TipoValor | null;
@@ -95,6 +99,22 @@ export type Parcelamento = {
   plano_id: string | null;
   etiqueta_id: string | null;
   ativo: boolean;
+  /** Data local em que o parcelamento foi quitado de uma vez (null enquanto em aberto). */
+  quitado_em?: string | null;
+  /** Total pago na quitação antecipada. */
+  valor_quitacao?: number | null;
+  criado_em?: string;
+};
+
+/** Linha da tabela public.checkins. */
+export type Checkin = {
+  id: string;
+  plano_id: string;
+  semana_inicio: string;
+  saldo_informado: number;
+  saldo_projetado: number;
+  saldo_realizado: number;
+  observacao: string | null;
   criado_em?: string;
 };
 

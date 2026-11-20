@@ -58,6 +58,8 @@ export function mapTaskRow(row: Record<string, unknown>): Task {
     recorrencia_id: toStringOrNull(row.recorrencia_id),
     parcelamento_id: toStringOrNull(row.parcelamento_id),
     parcela_numero: toNumber(row.parcela_numero),
+    valor_pago: toNumber(row.valor_pago),
+    feito_em: toStringOrNull(row.feito_em),
     valor,
     tipo: valor === null ? null : toTipo(row.tipo),
   };
@@ -120,6 +122,91 @@ export function summarizeTasks(tasks: readonly Task[]): MoneySummary {
   entradas = roundMoney(entradas);
   saidas = roundMoney(saidas);
   return { entradas, saidas, saldo: roundMoney(entradas - saidas), comValor, semValor };
+}
+
+/* ---------------------------- Previsto x realizado ------------------------ */
+
+/** Valor que vale de fato: `valor_pago` quando existir, senão o previsto (`valor`). */
+export function valorEfetivo(task: Pick<Task, "valor" | "valor_pago">): number | null {
+  if (task.valor_pago !== null && task.valor_pago !== undefined && Number.isFinite(task.valor_pago)) {
+    return task.valor_pago;
+  }
+  return task.valor;
+}
+
+/**
+ * Saldo realizado até uma data (inclusive): saldo_inicial + entradas − saídas só dos
+ * itens FEITOS do plano (valorEfetivo) com data <= ateISO.
+ */
+export function saldoRealizado(
+  plan: Plan,
+  tasks: readonly Task[],
+  ateISO: string,
+): number {
+  let balance = plan.saldo_inicial;
+  for (const task of tasks) {
+    if (task.plano_id !== plan.id || !task.feito || task.data > ateISO || !hasValue(task)) {
+      continue;
+    }
+    const valor = valorEfetivo(task) ?? 0;
+    balance += task.tipo === "entrada" ? valor : -valor;
+  }
+  return roundMoney(balance);
+}
+
+/**
+ * Projeção atualizada até uma data (inclusive): saldo_inicial + itens feitos (valorEfetivo)
+ * + itens pendentes (valor previsto), todos do plano e com data <= ateISO.
+ */
+export function projecaoAtualizada(
+  plan: Plan,
+  tasks: readonly Task[],
+  ateISO: string,
+): number {
+  let balance = plan.saldo_inicial;
+  for (const task of tasks) {
+    if (task.plano_id !== plan.id || task.data > ateISO || !hasValue(task)) continue;
+    const valor = task.feito ? (valorEfetivo(task) ?? 0) : task.valor;
+    balance += task.tipo === "entrada" ? valor : -valor;
+  }
+  return roundMoney(balance);
+}
+
+/**
+ * Economia total: soma de (valor − valor_pago) dos itens de SAÍDA feitos em que
+ * valor_pago < valor. Entradas ficam de fora.
+ */
+export function economiaTotal(tasks: readonly Task[]): number {
+  let total = 0;
+  for (const task of tasks) {
+    if (
+      !task.feito ||
+      task.tipo !== "saida" ||
+      task.valor === null ||
+      task.valor_pago === null ||
+      task.valor_pago === undefined
+    ) {
+      continue;
+    }
+    if (task.valor_pago < task.valor) total += task.valor - task.valor_pago;
+  }
+  return roundMoney(total);
+}
+
+/** Soma realizada (entradas − saídas, valorEfetivo) dos itens FEITOS com valor. */
+export function somaRealizada(tasks: readonly Task[]): number {
+  let total = 0;
+  for (const task of tasks) {
+    if (!task.feito || !hasValue(task)) continue;
+    const valor = valorEfetivo(task) ?? 0;
+    total += task.tipo === "entrada" ? valor : -valor;
+  }
+  return roundMoney(total);
+}
+
+/** Há ao menos um item feito com valor? */
+export function hasFeitoComValor(tasks: readonly Task[]): boolean {
+  return tasks.some((task) => task.feito && hasValue(task));
 }
 
 /* -------------------------------- Progresso ------------------------------- */

@@ -9,9 +9,12 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
+import { usePrivacy } from "@/components/privacy-provider";
 import { useToast } from "@/components/toast";
 import { addDaysISO, todayISO } from "@/lib/dates";
+import { mapCheckinRow } from "@/lib/checkin";
 import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
 import {
   dataMensalDaParcela,
@@ -20,8 +23,14 @@ import {
   tituloDaParcela,
   totalMinimo,
 } from "@/lib/installments";
-import { roundMoney } from "@/lib/money";
-import { CORES_ETIQUETA, mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
+import { formatMoney, roundMoney } from "@/lib/money";
+import {
+  CORES_ETIQUETA,
+  hasValue,
+  mapEtiquetaRow,
+  mapPlanRow,
+  mapTaskRow,
+} from "@/lib/plans";
 import {
   horizonte,
   mapRecorrenciaRow,
@@ -29,6 +38,7 @@ import {
 } from "@/lib/recurrence";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  Checkin,
   Etiqueta,
   Habito,
   Parcelamento,
@@ -42,7 +52,10 @@ export type StoreStatus = "loading" | "ready" | "error";
 
 /** Campos de uma tarefa que podem ser editados pelo usuário. */
 export type TaskEdit = Partial<
-  Pick<Task, "titulo" | "data" | "valor" | "tipo" | "plano_id" | "etiqueta_id">
+  Pick<
+    Task,
+    "titulo" | "data" | "valor" | "tipo" | "plano_id" | "etiqueta_id" | "valor_pago"
+  >
 >;
 /** Campos editáveis de um plano. */
 export type PlanInput = Omit<Plan, "id">;
@@ -74,10 +87,12 @@ export type ParcelamentoEdit = Partial<
     | "ativo"
   >
 >;
+/** Dados de um check-in semanal (upsert por plano_id e semana_inicio). */
+export type CheckinInput = Omit<Checkin, "id" | "criado_em">;
 
 const PAGE_SIZE = 1000;
 const TASK_COLUMNS =
-  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, recorrencia_id, parcelamento_id, parcela_numero, valor, tipo";
+  "id, titulo, data, feito, serie_id, grupo, criado_em, plano_id, etiqueta_id, recorrencia_id, parcelamento_id, parcela_numero, valor, tipo, valor_pago, feito_em";
 const PLAN_COLUMNS = "id, nome, data_inicio, data_fim, saldo_inicial";
 const ETIQUETA_COLUMNS = "id, nome, cor, icone";
 const HABITO_COLUMNS =
@@ -86,11 +101,13 @@ const REGISTRO_COLUMNS = "id, habito_id, data";
 const RECORRENCIA_COLUMNS =
   "id, titulo, dia_do_mes, valor, tipo, plano_id, etiqueta_id, data_inicio, data_fim, gerado_ate, ativo, criado_em";
 const PARCELAMENTO_COLUMNS =
-  "id, titulo, valor_parcela, total_parcelas, numero_inicial, data_inicial, dia_do_mes, plano_id, etiqueta_id, ativo, criado_em";
+  "id, titulo, valor_parcela, total_parcelas, numero_inicial, data_inicial, dia_do_mes, plano_id, etiqueta_id, ativo, quitado_em, valor_quitacao, criado_em";
+const CHECKIN_COLUMNS =
+  "id, plano_id, semana_inicio, saldo_informado, saldo_projetado, saldo_realizado, observacao, criado_em";
 const PARCELA_BATCH_SIZE = 200;
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 6;
+const SNAPSHOT_VERSION = 8;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -117,6 +134,9 @@ const RECORRENCIA_DELETE_ERROR = "Não foi possível excluir a conta mensal. Ela
 const PARCELAMENTO_ADD_ERROR = "Não foi possível criar o parcelamento. Nada foi salvo.";
 const PARCELAMENTO_EDIT_ERROR = "Não foi possível salvar o parcelamento. A alteração foi desfeita.";
 const PARCELAMENTO_DELETE_ERROR = "Não foi possível excluir o parcelamento. Ele foi restaurado.";
+const PARCELAMENTO_QUITAR_ERROR = "Não foi possível quitar o parcelamento. Nada foi alterado.";
+const CHECKIN_SAVE_ERROR = "Não foi possível salvar o check-in. A alteração foi desfeita.";
+const CHECKIN_DELETE_ERROR = "Não foi possível excluir o check-in. Ele foi restaurado.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -188,6 +208,8 @@ function sameTask(a: Task, b: Task): boolean {
     (a.recorrencia_id ?? null) === (b.recorrencia_id ?? null) &&
     (a.parcelamento_id ?? null) === (b.parcelamento_id ?? null) &&
     (a.parcela_numero ?? null) === (b.parcela_numero ?? null) &&
+    (a.valor_pago ?? null) === (b.valor_pago ?? null) &&
+    (a.feito_em ?? null) === (b.feito_em ?? null) &&
     a.valor === b.valor &&
     a.tipo === b.tipo
   );
@@ -239,6 +261,8 @@ function sameParcelamento(a: Parcelamento, b: Parcelamento): boolean {
     a.dia_do_mes === b.dia_do_mes &&
     a.plano_id === b.plano_id &&
     a.etiqueta_id === b.etiqueta_id &&
+    (a.quitado_em ?? null) === (b.quitado_em ?? null) &&
+    (a.valor_quitacao ?? null) === (b.valor_quitacao ?? null) &&
     a.ativo === b.ativo
   );
 }
@@ -268,6 +292,27 @@ function sameRecorrencia(a: Recorrencia, b: Recorrencia): boolean {
   );
 }
 
+function sameCheckin(a: Checkin, b: Checkin): boolean {
+  return (
+    a.id === b.id &&
+    a.plano_id === b.plano_id &&
+    a.semana_inicio === b.semana_inicio &&
+    a.saldo_informado === b.saldo_informado &&
+    a.saldo_projetado === b.saldo_projetado &&
+    a.saldo_realizado === b.saldo_realizado &&
+    (a.observacao ?? null) === (b.observacao ?? null)
+  );
+}
+
+/** Check-ins: semana_inicio mais recente primeiro, depois plano_id e id. */
+function compareCheckins(a: Checkin, b: Checkin): number {
+  if (a.semana_inicio !== b.semana_inicio) {
+    return a.semana_inicio > b.semana_inicio ? -1 : 1;
+  }
+  if (a.plano_id !== b.plano_id) return a.plano_id < b.plano_id ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 function sameList<T>(a: T[], b: T[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -293,6 +338,7 @@ type State = {
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
+  checkins: Checkin[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -301,29 +347,31 @@ type State = {
 type Action =
   | { type: "today"; today: string }
   | {
-      type: "hydrate";
-      tasks: Task[];
-      plans: Plan[];
-      etiquetas: Etiqueta[];
-      habitos: Habito[];
-      registros: RegistroHabito[];
-      recorrencias: Recorrencia[];
-      parcelamentos: Parcelamento[];
-    }
+    type: "hydrate";
+    tasks: Task[];
+    plans: Plan[];
+    etiquetas: Etiqueta[];
+    habitos: Habito[];
+    registros: RegistroHabito[];
+    recorrencias: Recorrencia[];
+    parcelamentos: Parcelamento[];
+    checkins: Checkin[];
+  }
   | { type: "reset" }
   | { type: "loading" }
   | { type: "failed" }
   | {
-      type: "merge";
-      tasks: Task[];
-      plans: Plan[];
-      etiquetas: Etiqueta[];
-      habitos: Habito[];
-      registros: RegistroHabito[];
-      recorrencias: Recorrencia[];
-      parcelamentos: Parcelamento[];
-      locked: ReadonlySet<string>;
-    }
+    type: "merge";
+    tasks: Task[];
+    plans: Plan[];
+    etiquetas: Etiqueta[];
+    habitos: Habito[];
+    registros: RegistroHabito[];
+    recorrencias: Recorrencia[];
+    parcelamentos: Parcelamento[];
+    checkins: Checkin[];
+    locked: ReadonlySet<string>;
+  }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
   | { type: "remove"; ids: ReadonlySet<string> }
   | { type: "add"; tasks: Task[] }
@@ -331,23 +379,23 @@ type Action =
   | { type: "updatePlan"; id: string; changes: Partial<Plan>; guard?: Partial<Plan> }
   | { type: "removePlan"; id: string }
   | {
-      type: "restorePlan";
-      plan: Plan;
-      taskIds: ReadonlySet<string>;
-      recorrenciaIds: ReadonlySet<string>;
-      parcelamentoIds: ReadonlySet<string>;
-    }
+    type: "restorePlan";
+    plan: Plan;
+    taskIds: ReadonlySet<string>;
+    recorrenciaIds: ReadonlySet<string>;
+    parcelamentoIds: ReadonlySet<string>;
+  }
   | { type: "addEtiqueta"; etiqueta: Etiqueta }
   | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
   | { type: "removeEtiqueta"; id: string }
   | {
-      type: "restoreEtiqueta";
-      etiqueta: Etiqueta;
-      taskIds: ReadonlySet<string>;
-      habitoIds: ReadonlySet<string>;
-      recorrenciaIds: ReadonlySet<string>;
-      parcelamentoIds: ReadonlySet<string>;
-    }
+    type: "restoreEtiqueta";
+    etiqueta: Etiqueta;
+    taskIds: ReadonlySet<string>;
+    habitoIds: ReadonlySet<string>;
+    recorrenciaIds: ReadonlySet<string>;
+    parcelamentoIds: ReadonlySet<string>;
+  }
   | { type: "addHabito"; habito: Habito }
   | { type: "updateHabito"; id: string; changes: Partial<Habito>; guard?: Partial<Habito> }
   | { type: "removeHabito"; id: string }
@@ -370,30 +418,32 @@ type Action =
     removeFutureFrom?: string;
   }
   | {
-      type: "restoreRecorrencia";
-      recorrencia: Recorrencia;
-      restoredTasks: Task[];
-      linkedTaskIds: ReadonlySet<string>;
-    }
+    type: "restoreRecorrencia";
+    recorrencia: Recorrencia;
+    restoredTasks: Task[];
+    linkedTaskIds: ReadonlySet<string>;
+  }
   | { type: "addParcelamento"; parcelamento: Parcelamento; tasks: Task[] }
   | {
-      type: "updateParcelamento";
-      id: string;
-      changes: Partial<Parcelamento>;
-      guard?: Partial<Parcelamento>;
-    }
+    type: "updateParcelamento";
+    id: string;
+    changes: Partial<Parcelamento>;
+    guard?: Partial<Parcelamento>;
+  }
   | {
-      type: "removeParcelamento";
-      id: string;
-      /** Parcelas removidas junto (as demais ficam soltas, sem parcelamento_id). */
-      removedTaskIds: ReadonlySet<string>;
-    }
+    type: "removeParcelamento";
+    id: string;
+    /** Parcelas removidas junto (as demais ficam soltas, sem parcelamento_id). */
+    removedTaskIds: ReadonlySet<string>;
+  }
   | {
-      type: "restoreParcelamento";
-      parcelamento: Parcelamento;
-      removedTasks: Task[];
-      linkedTaskIds: ReadonlySet<string>;
-    };
+    type: "restoreParcelamento";
+    parcelamento: Parcelamento;
+    removedTasks: Task[];
+    linkedTaskIds: ReadonlySet<string>;
+  }
+  | { type: "saveCheckin"; checkin: Checkin }
+  | { type: "removeCheckin"; id: string };
 
 const INITIAL_STATE: State = {
   tasks: [],
@@ -403,6 +453,7 @@ const INITIAL_STATE: State = {
   registros: [],
   recorrencias: [],
   parcelamentos: [],
+  checkins: [],
   status: "loading",
   today: null,
 };
@@ -452,16 +503,17 @@ function reducer(state: State, action: Action): State {
       return state.status === "ready"
         ? state
         : {
-            ...state,
-            tasks: action.tasks,
-            plans: action.plans,
-            etiquetas: action.etiquetas,
-            habitos: action.habitos,
-            registros: action.registros,
-            recorrencias: action.recorrencias,
-            parcelamentos: action.parcelamentos,
-            status: "ready",
-          };
+          ...state,
+          tasks: action.tasks,
+          plans: action.plans,
+          etiquetas: action.etiquetas,
+          habitos: action.habitos,
+          registros: action.registros,
+          recorrencias: action.recorrencias,
+          parcelamentos: action.parcelamentos,
+          checkins: action.checkins,
+          status: "ready",
+        };
     case "reset":
       return { ...INITIAL_STATE, today: state.today };
     case "loading":
@@ -507,6 +559,13 @@ function reducer(state: State, action: Action): State {
         sameParcelamento,
         compareParcelamentos,
       );
+      const checkins = mergeById(
+        state.checkins,
+        action.checkins,
+        action.locked,
+        sameCheckin,
+        compareCheckins,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
@@ -514,19 +573,21 @@ function reducer(state: State, action: Action): State {
         habitos === state.habitos &&
         registros === state.registros &&
         recorrencias === state.recorrencias &&
-        parcelamentos === state.parcelamentos
+        parcelamentos === state.parcelamentos &&
+        checkins === state.checkins
         ? state
         : {
-            ...state,
-            tasks,
-            plans,
-            etiquetas,
-            habitos,
-            registros,
-            recorrencias,
-            parcelamentos,
-            status: "ready",
-          };
+          ...state,
+          tasks,
+          plans,
+          etiquetas,
+          habitos,
+          registros,
+          recorrencias,
+          parcelamentos,
+          checkins,
+          status: "ready",
+        };
     }
     case "update": {
       const target = state.tasks.find((task) => task.id === action.id);
@@ -847,9 +908,9 @@ function reducer(state: State, action: Action): State {
         action.tasks.length === 0
           ? state.tasks
           : [
-              ...state.tasks.filter((task) => !incomingIds.has(task.id)),
-              ...action.tasks,
-            ].sort(compareTasks);
+            ...state.tasks.filter((task) => !incomingIds.has(task.id)),
+            ...action.tasks,
+          ].sort(compareTasks);
       return { ...state, parcelamentos, tasks };
     }
     case "updateParcelamento": {
@@ -889,6 +950,24 @@ function reducer(state: State, action: Action): State {
         ...action.removedTasks,
       ].sort(compareTasks);
       return { ...state, parcelamentos, tasks };
+    }
+    case "saveCheckin": {
+      const checkins = [
+        ...state.checkins.filter(
+          (item) =>
+            item.id !== action.checkin.id &&
+            !(
+              item.plano_id === action.checkin.plano_id &&
+              item.semana_inicio === action.checkin.semana_inicio
+            ),
+        ),
+        action.checkin,
+      ].sort(compareCheckins);
+      return { ...state, checkins };
+    }
+    case "removeCheckin": {
+      const checkins = state.checkins.filter((item) => item.id !== action.id);
+      return checkins.length === state.checkins.length ? state : { ...state, checkins };
     }
   }
 }
@@ -1031,6 +1110,7 @@ type Snapshot = {
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
+  checkins: Checkin[];
 };
 
 function isParcelamentoLike(value: unknown): value is Parcelamento {
@@ -1050,6 +1130,20 @@ function isParcelamentoLike(value: unknown): value is Parcelamento {
   );
 }
 
+function isCheckinLike(value: unknown): value is Checkin {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.plano_id === "string" &&
+    typeof row.semana_inicio === "string" &&
+    typeof row.saldo_informado === "number" &&
+    typeof row.saldo_projetado === "number" &&
+    typeof row.saldo_realizado === "number" &&
+    (row.observacao === null || typeof row.observacao === "string")
+  );
+}
+
 function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
   if (!raw) return null;
@@ -1063,6 +1157,7 @@ function readSnapshot(userId: string): Snapshot | null {
       registros?: unknown;
       recorrencias?: unknown;
       parcelamentos?: unknown;
+      checkins?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
@@ -1072,6 +1167,7 @@ function readSnapshot(userId: string): Snapshot | null {
     if (!Array.isArray(parsed.registros) || !parsed.registros.every(isRegistroLike)) return null;
     if (!Array.isArray(parsed.recorrencias) || !parsed.recorrencias.every(isRecorrenciaLike)) return null;
     if (!Array.isArray(parsed.parcelamentos) || !parsed.parcelamentos.every(isParcelamentoLike)) return null;
+    if (!Array.isArray(parsed.checkins) || !parsed.checkins.every(isCheckinLike)) return null;
     return {
       tasks: parsed.tasks,
       plans: parsed.plans,
@@ -1080,6 +1176,7 @@ function readSnapshot(userId: string): Snapshot | null {
       registros: parsed.registros,
       recorrencias: parsed.recorrencias,
       parcelamentos: parsed.parcelamentos,
+      checkins: parsed.checkins,
     };
   } catch {
     return null;
@@ -1098,6 +1195,7 @@ function writeSnapshot(userId: string, snapshot: Snapshot): void {
       registros: snapshot.registros,
       recorrencias: snapshot.recorrencias,
       parcelamentos: snapshot.parcelamentos,
+      checkins: snapshot.checkins,
     }),
   );
 }
@@ -1194,6 +1292,16 @@ async function fetchAllParcelamentos(): Promise<Parcelamento[] | null> {
   return (data as Record<string, unknown>[]).map(mapParcelamentoRow);
 }
 
+/** Consulta única com todos os check-ins semanais do usuário. */
+async function fetchAllCheckins(): Promise<Checkin[] | null> {
+  const { data, error } = await createClient()
+    .from("checkins")
+    .select(CHECKIN_COLUMNS)
+    .order("semana_inicio", { ascending: false });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapCheckinRow);
+}
+
 /** Monta a tarefa (parcela) de um parcelamento, com id novo gerado no navegador. */
 function buildParcelaTask(
   parc: Parcelamento,
@@ -1247,13 +1355,19 @@ type StateValue = {
   registros: RegistroHabito[];
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
+  checkins: Checkin[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
+  /** Item cuja folha de edição foi aberta pelo aviso "Corrigir" (foco em "Valor pago"). */
+  correctingTaskId: string | null;
 };
 
 type ActionsValue = {
   toggle: (task: Task) => void;
+  /** Fecha a folha aberta por "Corrigir". */
+  endCorrection: () => void;
+  quitarParcelamento: (id: string, valorPago: number, dataISO: string) => void;
   remove: (task: Task) => void;
   removeSeries: (task: Task) => void;
   addMany: (tasks: Task[]) => void;
@@ -1281,6 +1395,8 @@ type ActionsValue = {
     id: string,
     options?: { removePending?: boolean },
   ) => void;
+  saveCheckin: (input: CheckinInput) => void;
+  removeCheckin: (id: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -1304,6 +1420,9 @@ export function useTasksActions(): ActionsValue {
 export function TasksProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
   const { toast, showToast } = useToast();
+  const { discreet } = usePrivacy();
+  const [correctingTaskId, setCorrectingTaskId] = useState<string | null>(null);
+  const discreetRef = useRef(discreet);
 
   const stateRef = useRef(state);
   const userIdRef = useRef<string | null>(null);
@@ -1320,6 +1439,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     stateRef.current = state;
+    discreetRef.current = discreet;
   });
 
   /* ---- Controle de mutações em andamento ---- */
@@ -1495,17 +1615,27 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       let registros: RegistroHabito[] | null = null;
       let recorrencias: Recorrencia[] | null = null;
       let parcelamentos: Parcelamento[] | null = null;
+      let checkins: Checkin[] | null = null;
       try {
-        [tasks, plans, etiquetas, habitos, registros, recorrencias, parcelamentos] =
-          await Promise.all([
-            fetchAllTasks(),
-            fetchAllPlans(),
-            fetchAllEtiquetas(),
-            fetchAllHabitos(),
-            fetchAllRegistrosHabito(),
-            fetchAllRecorrencias(),
-            fetchAllParcelamentos(),
-          ]);
+        [
+          tasks,
+          plans,
+          etiquetas,
+          habitos,
+          registros,
+          recorrencias,
+          parcelamentos,
+          checkins,
+        ] = await Promise.all([
+          fetchAllTasks(),
+          fetchAllPlans(),
+          fetchAllEtiquetas(),
+          fetchAllHabitos(),
+          fetchAllRegistrosHabito(),
+          fetchAllRecorrencias(),
+          fetchAllParcelamentos(),
+          fetchAllCheckins(),
+        ]);
       } catch {
         tasks = null;
         plans = null;
@@ -1514,6 +1644,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros = null;
         recorrencias = null;
         parcelamentos = null;
+        checkins = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
@@ -1524,7 +1655,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         !habitos ||
         !registros ||
         !recorrencias ||
-        !parcelamentos
+        !parcelamentos ||
+        !checkins
       ) {
         dispatch({ type: "failed" });
         return false;
@@ -1545,6 +1677,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros,
         recorrencias,
         parcelamentos,
+        checkins,
         locked,
       });
       setTimeout(() => {
@@ -1585,6 +1718,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       registros: snapshot.registros,
       recorrencias: snapshot.recorrencias,
       parcelamentos: snapshot.parcelamentos,
+      checkins: snapshot.checkins,
     });
   }, []);
 
@@ -1628,6 +1762,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             registros: snapshot.registros,
             recorrencias: snapshot.recorrencias,
             parcelamentos: snapshot.parcelamentos,
+            checkins: snapshot.checkins,
           });
         }
       }
@@ -1675,6 +1810,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros,
         recorrencias,
         parcelamentos,
+        checkins,
         status,
       } = stateRef.current;
       const last = lastWrittenRef.current;
@@ -1687,7 +1823,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.habitos === habitos &&
         last.registros === registros &&
         last.recorrencias === recorrencias &&
-        last.parcelamentos === parcelamentos
+        last.parcelamentos === parcelamentos &&
+        last.checkins === checkins
       ) {
         return;
       }
@@ -1699,6 +1836,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros,
         recorrencias,
         parcelamentos,
+        checkins,
       };
       writeSnapshot(id, {
         tasks,
@@ -1708,6 +1846,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros,
         recorrencias,
         parcelamentos,
+        checkins,
       });
     }
 
@@ -1744,7 +1883,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.habitos === state.habitos &&
         last.registros === state.registros &&
         last.recorrencias === state.recorrencias &&
-        last.parcelamentos === state.parcelamentos
+        last.parcelamentos === state.parcelamentos &&
+        last.checkins === state.checkins
       ) {
         return;
       }
@@ -1756,6 +1896,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros: state.registros,
         recorrencias: state.recorrencias,
         parcelamentos: state.parcelamentos,
+        checkins: state.checkins,
       };
       writeSnapshot(id, {
         tasks: state.tasks,
@@ -1765,6 +1906,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         registros: state.registros,
         recorrencias: state.recorrencias,
         parcelamentos: state.parcelamentos,
+        checkins: state.checkins,
       });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -1778,16 +1920,43 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         stateRef.current.tasks.find((item) => item.id === task.id) ?? task;
       const previous = current.feito;
       const next = !previous;
+      const hoje = stateRef.current.today ?? todayISO();
+      const comValor = hasValue(current);
+
+      // Na MESMA gravação: feito, feito_em e (se houver valor e valor_pago nulo) valor_pago = valor.
+      const setsPaid =
+        next && comValor && (current.valor_pago === null || current.valor_pago === undefined);
+      const changes: Partial<Task> = next
+        ? {
+            feito: true,
+            feito_em: hoje,
+            ...(setsPaid ? { valor_pago: current.valor } : {}),
+          }
+        : { feito: false, feito_em: null, valor_pago: null };
+      const previousValues: Partial<Task> = {
+        feito: previous,
+        feito_em: current.feito_em ?? null,
+        valor_pago: current.valor_pago ?? null,
+      };
 
       beginMutation([task.id]);
-      dispatch({ type: "update", id: task.id, changes: { feito: next } });
+      dispatch({ type: "update", id: task.id, changes });
+
+      if (next && comValor) {
+        const pago = setsPaid ? (current.valor ?? 0) : (current.valor_pago ?? current.valor ?? 0);
+        const verbo = current.tipo === "entrada" ? "Recebido" : "Pago";
+        showToast(`${verbo} ${formatMoney(pago, { discreet: discreetRef.current })}`, {
+          action: { label: "Corrigir", onAction: () => setCorrectingTaskId(task.id) },
+          durationMs: 6000,
+        });
+      }
 
       enqueue(task.id, async () => {
         let ok = false;
         try {
           const { data, error } = await createClient()
             .from("tarefas")
-            .update({ feito: next })
+            .update(changes)
             .eq("id", task.id)
             .select("id");
           ok = !error && !!data && data.length > 0;
@@ -1800,7 +1969,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
           dispatch({
             type: "update",
             id: task.id,
-            changes: { feito: previous },
+            changes: previousValues,
             guard: { feito: next },
           });
           showToast(TOGGLE_ERROR);
@@ -2795,10 +2964,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const added: Task[] =
         nextTotal > current.total_parcelas
           ? gerarParcelas(next)
-              .filter((parcela) => parcela.numero > current.total_parcelas)
-              .map((parcela) =>
-                buildParcelaTask(next, parcela.numero, parcela.data, parcela.valor, nextTotal),
-              )
+            .filter((parcela) => parcela.numero > current.total_parcelas)
+            .map((parcela) =>
+              buildParcelaTask(next, parcela.numero, parcela.data, parcela.valor, nextTotal),
+            )
           : [];
 
       const touchedIds = [
@@ -2957,6 +3126,179 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [beginMutation, endMutation, revalidate, showToast],
   );
 
+  const quitarParcelamento = useCallback(
+    (id: string, valorPago: number, dataISO: string) => {
+      const parc = stateRef.current.parcelamentos.find((item) => item.id === id);
+      if (!parc || parc.quitado_em) return;
+      const pendentes = stateRef.current.tasks
+        .filter(
+          (task) =>
+            task.parcelamento_id === id && task.parcela_numero != null && !task.feito,
+        )
+        .sort((a, b) => (a.parcela_numero ?? 0) - (b.parcela_numero ?? 0));
+      if (pendentes.length === 0) return;
+
+      const [primeira, ...demais] = pendentes;
+      const soma = roundMoney(
+        pendentes.reduce((acc, task) => acc + (task.valor ?? parc.valor_parcela), 0),
+      );
+      const changes: Partial<Task> = {
+        titulo: `${parc.titulo} (quitação)`,
+        feito: true,
+        feito_em: dataISO,
+        valor: soma,
+        tipo: "saida",
+        valor_pago: valorPago,
+      };
+      const previousFirst: Partial<Task> = {
+        titulo: primeira.titulo,
+        feito: false,
+        feito_em: primeira.feito_em ?? null,
+        valor: primeira.valor,
+        tipo: primeira.tipo,
+        valor_pago: primeira.valor_pago ?? null,
+      };
+      const ids = [id, ...pendentes.map((task) => task.id)];
+
+      beginMutation(ids);
+      dispatch({ type: "update", id: primeira.id, changes });
+      if (demais.length > 0) {
+        dispatch({ type: "remove", ids: new Set(demais.map((task) => task.id)) });
+      }
+      dispatch({
+        type: "updateParcelamento",
+        id,
+        changes: { quitado_em: dataISO, valor_quitacao: valorPago },
+      });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient().rpc("quitar_parcelamento", {
+            p_id: id,
+            p_valor: valorPago,
+            p_data: dataISO,
+          });
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation(ids);
+        if (!ok) {
+          dispatch({
+            type: "updateParcelamento",
+            id,
+            changes: { quitado_em: null, valor_quitacao: null },
+          });
+          dispatch({ type: "update", id: primeira.id, changes: previousFirst });
+          if (demais.length > 0) dispatch({ type: "add", tasks: demais });
+          showToast(PARCELAMENTO_QUITAR_ERROR);
+        } else {
+          // Reconcilia com o que a função SQL gravou de fato.
+          void revalidate();
+        }
+      })();
+    },
+    [beginMutation, endMutation, revalidate, showToast],
+  );
+
+  const saveCheckin = useCallback(
+    (input: CheckinInput) => {
+      const existing = stateRef.current.checkins.find(
+        (c) =>
+          c.plano_id === input.plano_id &&
+          c.semana_inicio === input.semana_inicio,
+      );
+      const id = existing?.id ?? crypto.randomUUID();
+      const checkin: Checkin = {
+        id,
+        criado_em: existing?.criado_em ?? new Date().toISOString(),
+        ...input,
+      };
+
+      beginMutation([id]);
+      dispatch({ type: "saveCheckin", checkin });
+      showToast("Check-in salvo");
+
+      void (async () => {
+        let ok = false;
+        let savedRow: Checkin | null = null;
+        try {
+          const userId = await getUserId();
+          if (userId) {
+            const { data, error } = await createClient()
+              .from("checkins")
+              .upsert(
+                {
+                  id,
+                  user_id: userId,
+                  plano_id: input.plano_id,
+                  semana_inicio: input.semana_inicio,
+                  saldo_informado: input.saldo_informado,
+                  saldo_projetado: input.saldo_projetado,
+                  saldo_realizado: input.saldo_realizado,
+                  observacao: input.observacao,
+                },
+                { onConflict: "user_id,plano_id,semana_inicio" },
+              )
+              .select(CHECKIN_COLUMNS)
+              .maybeSingle();
+            if (!error && data) {
+              ok = true;
+              savedRow = mapCheckinRow(data as Record<string, unknown>);
+            }
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          if (existing) {
+            dispatch({ type: "saveCheckin", checkin: existing });
+          } else {
+            dispatch({ type: "removeCheckin", id });
+          }
+          showToast(CHECKIN_SAVE_ERROR);
+        } else if (savedRow) {
+          touch([savedRow.id]);
+          dispatch({ type: "saveCheckin", checkin: savedRow });
+        }
+      })();
+    },
+    [beginMutation, endMutation, getUserId, showToast, touch],
+  );
+
+  const removeCheckin = useCallback(
+    (id: string) => {
+      const existing = stateRef.current.checkins.find((c) => c.id === id);
+      if (!existing) return;
+
+      beginMutation([id]);
+      dispatch({ type: "removeCheckin", id });
+
+      void (async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient()
+            .from("checkins")
+            .delete()
+            .eq("id", id);
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({ type: "saveCheckin", checkin: existing });
+          showToast(CHECKIN_DELETE_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
+  );
+
+  const endCorrection = useCallback(() => setCorrectingTaskId(null), []);
+
   const stateValue = useMemo<StateValue>(
     () => ({
       tasks: state.tasks,
@@ -2966,8 +3308,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       registros: state.registros,
       recorrencias: state.recorrencias,
       parcelamentos: state.parcelamentos,
+      checkins: state.checkins,
       status: state.status,
       today: state.today,
+      correctingTaskId,
     }),
     [
       state.tasks,
@@ -2977,8 +3321,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       state.registros,
       state.recorrencias,
       state.parcelamentos,
+      state.checkins,
       state.status,
       state.today,
+      correctingTaskId,
     ],
   );
 
@@ -3006,6 +3352,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       addParcelamento,
       updateParcelamento,
       removeParcelamento,
+      quitarParcelamento,
+      saveCheckin,
+      removeCheckin,
+      endCorrection,
       refetch,
     }),
     [
@@ -3031,6 +3381,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       addParcelamento,
       updateParcelamento,
       removeParcelamento,
+      quitarParcelamento,
+      saveCheckin,
+      removeCheckin,
+      endCorrection,
       refetch,
     ],
   );
