@@ -34,7 +34,8 @@ export function HabitsHomeCard() {
 
   if (activeHabitos.length === 0) return null;
 
-  const visibleHabitos = activeHabitos.slice(0, 5);
+  const visibleHabitos = activeHabitos.slice(0, 3);
+  const hasMore = activeHabitos.length > 3;
   const weekStart = inicioDaSemana(today);
   const weekDays = WEEKDAY_LETTERS.map((letter, idx) => ({
     letter,
@@ -45,16 +46,18 @@ export function HabitsHomeCard() {
   return (
     <section
       aria-label="Hábitos"
-      className="rounded-xl bg-surface-container-low p-4 text-on-surface"
+      className="rounded-lg bg-surface-container-low p-4 text-on-surface"
     >
       <div className="flex items-center justify-between gap-2 pb-2">
         <h2 className="type-title-medium text-on-surface">Hábitos</h2>
-        <Link
-          href="/habitos"
-          className="state-layer type-label-large -mr-2 inline-flex min-h-10 items-center justify-center rounded-full px-3 text-primary"
-        >
-          Ver todos
-        </Link>
+        {hasMore && (
+          <Link
+            href="/habitos"
+            className="state-layer type-label-large -mr-2 inline-flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
+          >
+            Ver todos
+          </Link>
+        )}
       </div>
 
       <div className="divide-y divide-outline-variant">
@@ -81,7 +84,7 @@ export function HabitsHomeCard() {
 
           return (
             <div key={habito.id} className="py-3 first:pt-1 last:pb-0">
-              {/* Topo: título + ícone da etiqueta | progresso semanal */}
+              {/* Topo: título + ícone da etiqueta + sequência ao lado | "2/3" à direita */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="type-title-small truncate text-on-surface">
@@ -99,6 +102,14 @@ export function HabitsHomeCard() {
                       <TagIcon name={etiqueta.icone} size={16} />
                     </span>
                   )}
+                  {streak >= 1 && (
+                    <span className="type-body-small inline-flex shrink-0 items-center gap-0.5 text-on-surface-variant tabular-nums">
+                      <FireIcon size={14} className="shrink-0 text-primary" />
+                      <span>
+                        {streak === 1 ? "1 sem." : `${streak} sem.`}
+                      </span>
+                    </span>
+                  )}
                 </div>
 
                 <span
@@ -110,7 +121,7 @@ export function HabitsHomeCard() {
                     <CheckIcon size={16} className="shrink-0 text-primary" />
                   )}
                   <span>
-                    {contagem}/{habito.meta_semanal} esta semana
+                    {contagem}/{habito.meta_semanal}
                   </span>
                 </span>
               </div>
@@ -151,18 +162,6 @@ export function HabitsHomeCard() {
                   );
                 })}
               </div>
-
-              {/* Rodapé: sequência de semanas */}
-              {streak >= 1 && (
-                <div className="type-body-small mt-2 flex items-center gap-1 text-on-surface-variant">
-                  <FireIcon size={16} className="shrink-0 text-primary" />
-                  <span>
-                    {streak === 1
-                      ? "1 semana seguida"
-                      : `${streak} semanas seguidas`}
-                  </span>
-                </div>
-              )}
             </div>
           );
         })}

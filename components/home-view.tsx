@@ -4,31 +4,22 @@ import { useCallback, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { CheckinHomeCard } from "@/components/checkin-home-card";
-import { DayCard } from "@/components/day-card";
-import { DebtsHomeCard } from "@/components/debts-home-card";
 import { HabitsHomeCard } from "@/components/habits-home-card";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  TaskAltIcon,
-} from "@/components/icons";
+import { ExpandMoreIcon } from "@/components/icons";
+import { Money } from "@/components/privacy-provider";
+import { TaskItem } from "@/components/task-item";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import { WeekSummary } from "@/components/week-summary";
-import {
-  addDaysISO,
-  formatDateRange,
-  formatLongBR,
-  formatShortBR,
-  parseISODate,
-} from "@/lib/dates";
+import { escolherPlanoDoCheckin } from "@/lib/checkin";
+import { addDaysISO, DAY_NAMES, parseISODate } from "@/lib/dates";
 import {
   buildLedger,
   countdownLabel,
-  isPlanEnded,
   planProgress,
   projectionsForRange,
   sortPlansForDisplay,
+  summarizeTasks,
 } from "@/lib/plans";
 import type { Task } from "@/lib/types";
 
@@ -42,11 +33,40 @@ const SHORT_WEEKDAYS = [
   "sex",
   "sáb",
 ] as const;
+const MONTH_NAMES = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+] as const;
 
 /** Ex.: "sáb 7", "dom 8", "ter 3". */
 function formatShortWeekdayDay(iso: string): string {
   const d = parseISODate(iso);
   return `${SHORT_WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+}
+
+/** Ex.: "sexta-feira, 20 de novembro". */
+function formatFullDatePtBR(iso: string): string {
+  const d = parseISODate(iso);
+  return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} de ${MONTH_NAMES[d.getMonth()]}`;
+}
+
+/** Ex.: "Sábado, 21". */
+function formatUpcomingDayLabel(iso: string): string {
+  const d = parseISODate(iso);
+  const shortWeekday = DAY_NAMES[d.getDay()].split("-")[0];
+  const capitalized =
+    shortWeekday.charAt(0).toUpperCase() + shortWeekday.slice(1);
+  return `${capitalized}, ${d.getDate()}`;
 }
 
 /** Ordem da Home dentro do dia: a de criação (a mesma de antes), depois título e id. */
@@ -70,134 +90,158 @@ export function HomeView() {
     postponeTasksToToday,
     refetch,
   } = useTasks();
-  // Âncora da janela: null acompanha "hoje".
-  const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
-  const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>(
-    {},
-  );
+
+  const [openUpcomingDays, setOpenUpcomingDays] = useState<
+    Record<string, boolean>
+  >({});
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [confirmMoveOverdue, setConfirmMoveOverdue] = useState(false);
 
-  const anchor = anchorOverride ?? today;
-  const isCurrentWeek = anchor !== null && anchor === today;
+  const toggleUpcomingDay = useCallback((dateISO: string) => {
+    setOpenUpcomingDays((prev) => ({
+      ...prev,
+      [dateISO]: !prev[dateISO],
+    }));
+  }, []);
 
-  // Tudo vem do store: a janela é anchor .. anchor + 6; as atrasadas só valem na semana atual.
-  const { overdue, windowTasks, days, done, total } = useMemo(() => {
-    if (!anchor || !today) {
+  // Conta ocorrências por série para o menu de exclusão do TaskItem
+  const seriesCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of tasks) {
+      if (task.serie_id) {
+        counts.set(task.serie_id, (counts.get(task.serie_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [tasks]);
+
+  // Janela fixa ancorada em hoje: hoje .. hoje + 6
+  const {
+    overdue,
+    todayTasks,
+    todayDone,
+    todayTotal,
+    upcomingDays,
+    hasPendingInUpcoming,
+    windowTasks,
+  } = useMemo(() => {
+    if (!today) {
       return {
         overdue: [] as Task[],
+        todayTasks: [] as Task[],
+        todayDone: 0,
+        todayTotal: 0,
+        upcomingDays: [] as [string, Task[]][],
+        hasPendingInUpcoming: false,
         windowTasks: [] as Task[],
-        days: [] as [string, Task[]][],
-        done: 0,
-        total: 0,
       };
     }
-    const end = addDaysISO(anchor, WEEK_DAYS - 1);
+    const end = addDaysISO(today, WEEK_DAYS - 1);
     const late: Task[] = [];
+    const forToday: Task[] = [];
+    const upcomingMap = new Map<string, Task[]>();
     const inWindow: Task[] = [];
-    // O store está ordenado por data: dá para parar ao passar do fim da janela.
+    let pendingUpcoming = false;
+
     for (const task of tasks) {
       if (task.data > end) break;
-      if (task.data >= anchor) inWindow.push(task);
-      else if (anchor === today && !task.feito) late.push(task);
+      if (task.data < today) {
+        if (!task.feito) late.push(task);
+      } else {
+        inWindow.push(task);
+        if (task.data === today) {
+          forToday.push(task);
+        } else {
+          if (!task.feito) pendingUpcoming = true;
+          const list = upcomingMap.get(task.data);
+          if (list) list.push(task);
+          else upcomingMap.set(task.data, [task]);
+        }
+      }
     }
+
     late.sort(compareForHome);
+    forToday.sort(compareForHome);
     inWindow.sort(compareForHome);
 
-    const groups = new Map<string, Task[]>();
-    let doneCount = 0;
-    for (const task of inWindow) {
-      if (task.feito) doneCount += 1;
-      const list = groups.get(task.data);
-      if (list) list.push(task);
-      else groups.set(task.data, [task]);
+    let doneTodayCount = 0;
+    for (const task of forToday) {
+      if (task.feito) doneTodayCount += 1;
     }
+
+    const sortedUpcoming: [string, Task[]][] = [...upcomingMap.entries()].map(
+      ([date, list]) => {
+        const copy = [...list].sort(compareForHome);
+        return [date, copy];
+      },
+    );
+
     return {
       overdue: late,
+      todayTasks: forToday,
+      todayDone: doneTodayCount,
+      todayTotal: forToday.length,
+      upcomingDays: sortedUpcoming,
+      hasPendingInUpcoming: pendingUpcoming,
       windowTasks: inWindow,
-      days: [...groups.entries()],
-      done: doneCount,
-      total: inWindow.length,
     };
-  }, [tasks, anchor, today]);
+  }, [tasks, today]);
 
-  // Planos ativos (data_fim vazia ou futura, e com itens pendentes), no máximo 3, e projeções da janela.
-  const { activePlans, windowProjections } = useMemo(() => {
-    if (!today || !anchor || plans.length === 0) {
-      return { activePlans: [], windowProjections: [] };
-    }
-    const sorted = sortPlansForDisplay(plans, today);
-    const byPlan = new Map<string, Task[]>();
-    for (const plan of sorted) byPlan.set(plan.id, []);
-    for (const task of tasks) {
-      if (task.plano_id) byPlan.get(task.plano_id)?.push(task);
+  // Plano em destaque (mesmo critério do check-in: ativo com mais itens com valor, desempate por data_fim) e projeções da janela
+  const { featuredPlan, windowProjections, windowSummary } = useMemo(() => {
+    const summary = summarizeTasks(windowTasks);
+    if (!today || plans.length === 0) {
+      return {
+        featuredPlan: null,
+        windowProjections: [],
+        windowSummary: summary,
+      };
     }
 
-    const active = sorted
-      .filter((plan) => !isPlanEnded(plan, today))
-      .map((plan) => {
-        const own = byPlan.get(plan.id) ?? [];
-        const progress = planProgress(own);
-        return {
-          plan,
-          done: progress.done,
-          total: progress.total,
-          countdown: countdownLabel(plan.data_fim, today),
+    const plansWithTasks = plans.filter((p) =>
+      tasks.some((t) => t.plano_id === p.id),
+    );
+    const chosen = escolherPlanoDoCheckin(plansWithTasks, tasks, today, {
+      requireValueTasks: false,
+    });
+
+    let featured: {
+      id: string;
+      nome: string;
+      done: number;
+      total: number;
+      percent: number;
+      countdown: string | null;
+    } | null = null;
+
+    if (chosen) {
+      const ownTasks = tasks.filter((t) => t.plano_id === chosen.id);
+      const prog = planProgress(ownTasks);
+      if (prog.total > 0) {
+        featured = {
+          id: chosen.id,
+          nome: chosen.nome,
+          done: prog.done,
+          total: prog.total,
+          percent: Math.round((prog.done / prog.total) * 100),
+          countdown: countdownLabel(chosen.data_fim, today),
         };
-      })
-      .filter((entry) => entry.total > entry.done)
-      .slice(0, 3);
+      }
+    }
 
-    const end = addDaysISO(anchor, WEEK_DAYS - 1);
+    const end = addDaysISO(today, WEEK_DAYS - 1);
+    const sorted = sortPlansForDisplay(plans, today);
     const ledger = buildLedger(sorted, tasks);
     const projections = projectionsForRange(sorted, ledger, windowTasks, end);
 
-    return { activePlans: active, windowProjections: projections };
-  }, [plans, tasks, windowTasks, today, anchor]);
+    return {
+      featuredPlan: featured,
+      windowProjections: projections,
+      windowSummary: summary,
+    };
+  }, [plans, tasks, windowTasks, today]);
 
-  const allKeys = useMemo(() => {
-    const keys: string[] = [];
-    if (overdue.length > 0) keys.push("overdue");
-    for (const [date] of days) {
-      keys.push(date);
-    }
-    return keys;
-  }, [overdue.length, days]);
-
-  const toggleDay = useCallback(
-    (key: string) => {
-      setOpenOverrides((prev) => {
-        const current =
-          key in prev ? prev[key] : key === "overdue" || key === today;
-        return { ...prev, [key]: !current };
-      });
-    },
-    [today],
-  );
-
-  function isDayOpen(key: string): boolean {
-    if (key in openOverrides) return openOverrides[key];
-    return key === "overdue" || key === today;
-  }
-
-  const allOpen = allKeys.length > 0 && allKeys.every((key) => isDayOpen(key));
-
-  function toggleAll() {
-    const nextState = !allOpen;
-    const nextOverrides: Record<string, boolean> = {};
-    for (const key of allKeys) {
-      nextOverrides[key] = nextState;
-    }
-    setOpenOverrides(nextOverrides);
-  }
-
-  function shiftWeek(direction: -1 | 1) {
-    if (!anchor) return;
-    const next = addDaysISO(anchor, direction * WEEK_DAYS);
-    setAnchorOverride(next === today ? null : next);
-  }
-
-  // Esqueleto só na primeiríssima abertura (sem cópia local).
-  if (status === "loading" || !today || !anchor) {
+  if (status === "loading" || !today) {
     return <TaskListSkeleton />;
   }
 
@@ -219,197 +263,310 @@ export function HomeView() {
     );
   }
 
-  const tomorrow = addDaysISO(today, 1);
-  const weekEnd = addDaysISO(anchor, WEEK_DAYS - 1);
-  const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+  const todayPercent =
+    todayTotal === 0 ? 0 : Math.round((todayDone / todayTotal) * 100);
+  const nothingForNow = overdue.length === 0 && todayTasks.length === 0;
 
   return (
-    <div className="space-y-3">
-      {/* Cabeçalho da Home (item 7) */}
-      <section aria-label="Progresso da semana" className="pb-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <h1 className="type-headline-medium text-on-surface">
-              {isCurrentWeek ? "Esta semana" : "Semana"}
-            </h1>
-            <p className="type-body-medium mt-0.5 text-on-surface-variant tabular-nums">
-              {formatShortBR(anchor)} a {formatShortBR(weekEnd)}
-            </p>
-          </div>
-          <span className="type-label-large shrink-0 text-on-surface-variant tabular-nums">
-            {done} de {total}
-          </span>
-        </div>
-
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={done}
-          aria-label="Progresso da semana"
-          className="mt-3 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
-        >
-          <div
-            className="h-full rounded-full bg-primary transition-[width] duration-250"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <div className="-ml-1 flex items-center">
-            <button
-              type="button"
-              aria-label="Semana anterior"
-              onClick={() => shiftWeek(-1)}
-              className="flex size-12 items-center justify-center rounded-full text-on-surface-variant"
-            >
-              <span className="state-layer flex size-10 items-center justify-center rounded-full">
-                <ChevronLeftIcon size={24} />
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Próxima semana"
-              onClick={() => shiftWeek(1)}
-              className="flex size-12 items-center justify-center rounded-full text-on-surface-variant"
-            >
-              <span className="state-layer flex size-10 items-center justify-center rounded-full">
-                <ChevronRightIcon size={24} />
-              </span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {!isCurrentWeek && (
-              <button
-                type="button"
-                onClick={() => setAnchorOverride(null)}
-                className="flex min-h-12 shrink-0 items-center justify-center py-1"
-              >
-                <span className="state-layer type-label-large flex h-10 items-center justify-center rounded-full bg-secondary-container px-4 text-on-secondary-container">
-                  Hoje
-                </span>
-              </button>
-            )}
-            {allKeys.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleAll}
-                className="state-layer type-label-large -mr-2 rounded-full px-3 py-1 text-primary"
-              >
-                {allOpen ? "Recolher tudo" : "Expandir tudo"}
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Check-in semanal (domingo, ou segunda quando pendente) */}
+    <div className="space-y-4">
+      {/* 1) Cartão de check-in (domingo ou segunda quando pendente) */}
       <CheckinHomeCard />
 
-      {/* Hábitos ativos na semana atual */}
+      {/* 2) Cabeçalho da página */}
+      <header>
+        <h1 className="type-headline-medium text-on-surface">Hoje</h1>
+        <p className="type-body-medium mt-0.5 text-on-surface-variant">
+          {formatFullDatePtBR(today)}
+        </p>
+      </header>
+
+      {/* 3) Cartão "Agora" */}
+      <section
+        aria-label="Agora"
+        className="overflow-hidden rounded-lg bg-surface-container-low text-on-surface"
+      >
+        <div className="px-4 pt-4 pb-3">
+          <div className="flex items-center justify-between">
+            <span className="type-label-large text-on-surface-variant tabular-nums">
+              {todayDone} de {todayTotal} feitos
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={todayTotal}
+            aria-valuenow={todayDone}
+            aria-label="Progresso de hoje"
+            className="mt-2 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
+          >
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-250 motion-reduce:transition-none"
+              style={{ width: `${todayPercent}%` }}
+            />
+          </div>
+        </div>
+
+        {nothingForNow ? (
+          <div className="flex flex-col items-center px-6 pt-2 pb-6 text-center">
+            <p className="type-body-medium text-on-surface-variant">
+              Nada para hoje.
+            </p>
+            <div className="mt-3">
+              <Link
+                href="/criar"
+                className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-6 text-on-secondary-container"
+              >
+                Criar itens
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="pb-1">
+            {overdue.length > 0 && (
+              <div>
+                <div className="flex min-h-12 items-center justify-between px-4">
+                  <h2 className="type-body-medium font-medium text-error">
+                    Atrasados
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmMoveOverdue(true)}
+                    className="state-layer type-label-large -mr-2 inline-flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
+                  >
+                    Adiar para hoje
+                  </button>
+                </div>
+                <ul>
+                  {overdue.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      overdueDate={formatShortWeekdayDay(task.data)}
+                      showDelete
+                      seriesCount={
+                        task.serie_id
+                          ? (seriesCounts.get(task.serie_id) ?? 1)
+                          : 1
+                      }
+                      onToggle={toggle}
+                      onDelete={remove}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {todayTasks.length > 0 && (
+              <div>
+                <div className="flex min-h-10 items-center px-4 pt-2">
+                  <h2 className="type-body-medium font-medium text-on-surface-variant">
+                    Hoje
+                  </h2>
+                </div>
+                <ul>
+                  {todayTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      showDelete
+                      seriesCount={
+                        task.serie_id
+                          ? (seriesCounts.get(task.serie_id) ?? 1)
+                          : 1
+                      }
+                      onToggle={toggle}
+                      onDelete={remove}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4) Hábitos (somente se houver hábitos ativos) */}
       <HabitsHomeCard />
 
-      {/* Resumo financeiro da janela exibida */}
-      <WeekSummary
-        tasks={windowTasks}
-        label={formatDateRange(anchor, weekEnd)}
-        planProjections={windowProjections}
-      />
+      {/* 5) "Próximos dias" (somente se houver ao menos um item pendente nos próximos 6 dias) */}
+      {hasPendingInUpcoming && upcomingDays.length > 0 && (
+        <section
+          aria-label="Próximos dias"
+          className="overflow-hidden rounded-lg bg-surface-container-low text-on-surface"
+        >
+          <div className="px-4 pt-4 pb-1">
+            <h2 className="type-title-medium text-on-surface">Próximos dias</h2>
+          </div>
 
-      {/* Planos ativos (no máximo 3) + link para todos os planos */}
-      {(activePlans.length > 0 || plans.length > 0) && (
-        <section aria-label="Planos ativos" className="space-y-2">
-          {activePlans.map(({ plan, done: planDone, total: planTotal, countdown }) => {
-            const planPercent =
-              planTotal === 0 ? 0 : Math.round((planDone / planTotal) * 100);
-            return (
-              <Link
-                key={plan.id}
-                href={`/planos/${plan.id}`}
-                className="state-layer block rounded-lg bg-surface-container-low p-4 text-on-surface"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="type-title-medium min-w-0 break-words text-on-surface">
-                    {plan.nome}
-                  </span>
-                  <span className="type-label-large shrink-0 text-on-surface-variant tabular-nums">
-                    {planDone} de {planTotal}
-                  </span>
-                </div>
+          <div className="divide-y divide-outline-variant">
+            {upcomingDays.map(([dateISO, items]) => {
+              const expanded = Boolean(openUpcomingDays[dateISO]);
+              const contentId = `home-upcoming-${dateISO}`;
+              return (
+                <div key={dateISO}>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={contentId}
+                    onClick={() => toggleUpcomingDay(dateISO)}
+                    className="state-layer flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left"
+                  >
+                    <span className="type-body-large text-on-surface">
+                      {formatUpcomingDayLabel(dateISO)}
+                    </span>
+                    <span className="type-body-small flex shrink-0 items-center gap-2 text-on-surface-variant tabular-nums">
+                      <span>
+                        {items.length} {items.length === 1 ? "item" : "itens"}
+                      </span>
+                      <ExpandMoreIcon
+                        size={24}
+                        className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
+                          expanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </span>
+                  </button>
 
-                {countdown && (
-                  <p className="type-body-small mt-0.5 text-on-surface-variant tabular-nums">
-                    {countdown}
-                  </p>
-                )}
-
-                <div
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={planTotal}
-                  aria-valuenow={planDone}
-                  aria-label={`Progresso de ${plan.nome}`}
-                  className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
-                >
                   <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-250"
-                    style={{ width: `${planPercent}%` }}
-                  />
+                    id={contentId}
+                    aria-hidden={!expanded}
+                    inert={!expanded ? true : undefined}
+                    className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${
+                      expanded
+                        ? "grid-rows-[1fr] opacity-100"
+                        : "grid-rows-[0fr] opacity-0"
+                    }`}
+                    style={{
+                      transitionTimingFunction: "var(--md-ease-standard)",
+                    }}
+                  >
+                    <div className="overflow-hidden">
+                      <ul className="pb-1">
+                        {items.map((task) => (
+                          <TaskItem
+                            key={task.id}
+                            task={task}
+                            showDelete
+                            seriesCount={
+                              task.serie_id
+                                ? (seriesCounts.get(task.serie_id) ?? 1)
+                                : 1
+                            }
+                            onToggle={toggle}
+                            onDelete={remove}
+                          />
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
                 </div>
-              </Link>
-            );
-          })}
+              );
+            })}
+          </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end border-t border-outline-variant px-4 py-1">
             <Link
-              href="/planos"
-              className="state-layer type-label-large -mr-2 inline-flex min-h-10 items-center rounded-full px-3 text-primary"
+              href="/agenda"
+              className="state-layer type-label-large -mr-2 inline-flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
             >
-              Ver todos os planos
+              Ver na Agenda
             </Link>
           </div>
         </section>
       )}
 
-      {/* Dívidas: só aparece com parcelamento não quitado */}
-      <DebtsHomeCard />
+      {/* 6) Plano em destaque (somente se houver plano ativo com itens) */}
+      {featuredPlan && (
+        <Link
+          href={`/planos/${featuredPlan.id}`}
+          className="state-layer block rounded-lg bg-surface-container-low p-4 text-on-surface"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="type-title-small min-w-0 truncate text-on-surface">
+              {featuredPlan.nome}
+            </span>
+            <span className="type-body-small shrink-0 text-on-surface-variant tabular-nums">
+              {featuredPlan.done} de {featuredPlan.total}
+              {featuredPlan.countdown ? ` · ${featuredPlan.countdown}` : ""}
+            </span>
+          </div>
 
-      {/* Estado vazio da semana (item 7) */}
-      {total === 0 && overdue.length === 0 && (
-        <section className="flex flex-col items-center rounded-lg bg-surface-container-low px-6 py-8 text-center">
-          <TaskAltIcon size={48} className="text-outline" />
-          <h2 className="type-title-medium mt-3 text-on-surface">
-            Nada para esta semana
-          </h2>
-          <div className="mt-4">
-            <Link
-              href="/criar"
-              className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-6 text-on-secondary-container"
-            >
-              Criar itens
-            </Link>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={featuredPlan.total}
+            aria-valuenow={featuredPlan.done}
+            aria-label={`Progresso de ${featuredPlan.nome}`}
+            className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-surface-container-highest"
+          >
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-250 motion-reduce:transition-none"
+              style={{ width: `${featuredPlan.percent}%` }}
+            />
+          </div>
+        </Link>
+      )}
+
+      {/* 7) Resumo da semana (somente se houver itens com valor nos próximos 7 dias) */}
+      {windowSummary.comValor > 0 && (
+        <section
+          aria-label="Resumo financeiro dos próximos 7 dias"
+          className="overflow-hidden rounded-lg bg-surface-container-low text-on-surface"
+        >
+          <button
+            type="button"
+            aria-expanded={summaryOpen}
+            aria-controls="home-week-summary-content"
+            onClick={() => setSummaryOpen((prev) => !prev)}
+            className="state-layer flex min-h-14 w-full items-center justify-between gap-3 px-4 text-left"
+          >
+            <span className="type-body-large text-on-surface">
+              Próximos 7 dias
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span
+                className={`type-label-large tabular-nums ${
+                  windowSummary.saldo < 0
+                    ? "text-error"
+                    : "text-on-surface-variant"
+                }`}
+              >
+                <Money value={windowSummary.saldo} signed />
+              </span>
+              <ExpandMoreIcon
+                size={24}
+                className={`shrink-0 text-on-surface-variant transition-transform duration-200 motion-reduce:transition-none ${
+                  summaryOpen ? "rotate-180" : ""
+                }`}
+              />
+            </span>
+          </button>
+
+          <div
+            id="home-week-summary-content"
+            aria-hidden={!summaryOpen}
+            inert={!summaryOpen ? true : undefined}
+            className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${
+              summaryOpen
+                ? "grid-rows-[1fr] opacity-100"
+                : "grid-rows-[0fr] opacity-0"
+            }`}
+            style={{
+              transitionTimingFunction: "var(--md-ease-standard)",
+            }}
+          >
+            <div className="overflow-hidden">
+              <WeekSummary
+                tasks={windowTasks}
+                planProjections={windowProjections}
+                className="rounded-none border-t border-outline-variant bg-transparent pt-3 pb-3"
+              />
+            </div>
           </div>
         </section>
       )}
 
-      {/* Atrasadas no topo em error-container (só na semana atual) */}
-      {overdue.length > 0 && (
-        <DayCard
-          title="Atrasadas"
-          tone="error"
-          items={overdue}
-          expanded={isDayOpen("overdue")}
-          toggleKey="overdue"
-          onToggle={toggleDay}
-          onTaskToggle={toggle}
-          onTaskDelete={remove}
-          overdueDate={formatShortWeekdayDay}
-          actionLabel="Adiar para hoje"
-          onAction={() => setConfirmMoveOverdue(true)}
-        />
-      )}
-
+      {/* Diálogo de confirmação para "Adiar para hoje" */}
       {confirmMoveOverdue &&
         overdue.length > 0 &&
         typeof document !== "undefined" &&
@@ -462,37 +619,6 @@ export function HomeView() {
           </div>,
           document.body,
         )}
-
-      {/* Cartões de grupo por dia (somente dias com itens) */}
-      <div className="space-y-3">
-        {days.map(([date, items]) => {
-          const isToday = date === today;
-          const isTomorrow = date === tomorrow;
-          const dayHeading = isToday
-            ? "Hoje"
-            : isTomorrow
-              ? "Amanhã"
-              : formatLongBR(date);
-
-          const shortDateLabel =
-            isToday || isTomorrow ? formatShortWeekdayDay(date) : null;
-
-          return (
-            <DayCard
-              key={date}
-              title={dayHeading}
-              dateLabel={shortDateLabel}
-              tone={isToday ? "primary" : "default"}
-              items={items}
-              expanded={isDayOpen(date)}
-              toggleKey={date}
-              onToggle={toggleDay}
-              onTaskToggle={toggle}
-              onTaskDelete={remove}
-            />
-          );
-        })}
-      </div>
     </div>
   );
 }

@@ -147,7 +147,9 @@ function TaskItemBase({
 
       {!compact && overdueDate && (
         <span
-          className={`type-body-small shrink-0 pr-1 tabular-nums ${secondaryTextClass}`}
+          className={`type-body-small shrink-0 pr-1 tabular-nums ${
+            tone === "default" ? "text-error" : secondaryTextClass
+          }`}
         >
           {overdueDate}
         </span>
