@@ -15,6 +15,7 @@ import {
 } from "@/components/icons";
 import { DeletePlanDialog, PlanSheet } from "@/components/plan-sheet";
 import { Money } from "@/components/privacy-provider";
+import { SaldoChart } from "@/components/saldo-chart";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
 import { useTasks } from "@/components/use-tasks";
 import { WeekSummary } from "@/components/week-summary";
@@ -409,6 +410,17 @@ export function PlanDetailView() {
             Fazer check-in
           </Link>
         </div>
+      </section>
+
+      {/* Gráfico do saldo projetado (Previsto x Atualizado) */}
+      <section
+        aria-label="Saldo ao longo do plano"
+        className="rounded-lg bg-surface-container-low p-4 text-on-surface"
+      >
+        <h2 className="type-title-medium text-on-surface">
+          Saldo ao longo do plano
+        </h2>
+        <SaldoChart plan={plan} tasks={planTasks} today={today} />
       </section>
 
       {planCheckins.length > 0 && (

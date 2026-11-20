@@ -251,6 +251,19 @@ export function AppHeader() {
               </Link>
 
               <Link
+                href="/gastos"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <TagIcon
+                  name="receipt_long"
+                  size={24}
+                  className="text-on-surface-variant"
+                />
+                <span className="type-body-large">Gastos</span>
+              </Link>
+
+              <Link
                 href="/etiquetas"
                 onClick={() => setOpen(false)}
                 className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"

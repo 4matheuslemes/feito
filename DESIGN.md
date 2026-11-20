@@ -220,6 +220,18 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
   * **Observação:** campo multilinha opcional (até 300 caracteres).
   * **Ação e Histórico:** botão preenchido `"Salvar check-in"` (ou `"Atualizar check-in"` quando já existe registro para a semana), gravando via `saveCheckin` (upsert otimista) e voltando à Home com o aviso `"Check-in salvo"`. Abaixo, lista os últimos 8 check-ins do plano (tocáveis para abrir aquela semana); também acessível pelo menu de Ajustes e pelo detalhe do plano (`"Fazer check-in"` + histórico).
 
+## 20. Gráfico do saldo
+
+- **Série e resumo (`lib/saldo-series.ts`):** `serieDeSaldo(plano, tarefas, hojeISO)` gera um ponto inicial (`saldo_inicial`) e um ponto acumulado por data com itens com valor do plano, com as séries `"Previsto"` (`valor` previsto de todos os itens) e `"Atualizado"` (`valorEfetivo` nos feitos e `valor` nos pendentes). `resumoDaSerie(serie)` calcula o menor saldo (valor e data), quantidade de datas com saldo atualizado abaixo de zero e o saldo final de cada série.
+- **Componente (`components/saldo-chart.tsx`):** SVG responsivo (`viewBox="0 0 640 240"`, `touch-action: pan-y`) posicionado no detalhe do plano em um cartão `surface-container-low` (canto 16px) com título `"Saldo ao longo do plano"`. Desenha curvas em degraus (`"Atualizado"` sólida de 2px em `primary`, `"Previsto"` tracejada de 2px em `on-surface-variant` a 70%), área negativa de `"Atualizado"` preenchida em `error` a 20%, linha vertical de `"hoje"`, marcador circular no menor saldo atualizado (`"menor: DD/MM"`), leitura por toque/ponteiro em cartão `surface-container-high` e resumo textual abaixo do gráfico. No modo discreto, oculta os números do eixo Y (mantendo apenas a linha do zero) e mascara os valores com `<Money/>`.
+
+## 21. Gastos e limites
+
+- **Cálculo e store (`lib/gastos.ts`, `components/tasks-provider.tsx`):** `mesDoItem(tarefa)` define o mês (`YYYY-MM`) em que cada item conta: o mês de `feito_em` (ou `data` se nulo) quando feito, e o mês de `data` quando pendente. `gastosDoMes(tarefas, etiquetas, mesISO)` agrupa somente itens de saída (`tipo === "saida"`) com valor por etiqueta (e `"Sem etiqueta"`, `etiqueta_id = null`), somando `pago` (`valor_pago ?? valor` dos feitos), `previsto` (`valor` dos pendentes) e `total`, ordenado por `total` decrescente com `"Sem etiqueta"` por último. O provedor carrega `public.limites` e expõe `setLimite(etiquetaId, valor)` (upsert otimista por `user_id,etiqueta_id`) e `removeLimite(etiquetaId)`.
+- **Tela `/gastos` (`components/gastos-view.tsx`, `components/gasto-etiqueta-sheet.tsx`):** Cabeçalho `"Gastos"` em `headline-medium`, seletor de mês com botões de 48px e botão `"Este mês"` quando fora do mês atual, e cartão de totais (`"Pago no mês"` e `"Previsto a pagar"` com `<Money/>`). Cada etiqueta é exibida em cartão `surface-container-low` (canto 16px) com chip, total e barra horizontal de 12px (`rounded-full`, `role="img"` e `aria-label` respeitando o modo discreto): parte preenchida para `pago` na cor da etiqueta (`--md-on-tag-<cor>-container`) e parte clara a 35% para `previsto`, acrescida de traço vertical de 2px na posição do limite quando houver (`"Restam R$ X"`, `"Previsto passa R$ X do limite"` ou `"Limite estourado em R$ X"` em `error`). Tocar abre a folha com `"Definir limite mensal"` e a lista de itens do mês (`TaskItem compact`).
+
+
+
 
 
 

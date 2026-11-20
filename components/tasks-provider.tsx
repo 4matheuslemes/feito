@@ -15,6 +15,7 @@ import { usePrivacy } from "@/components/privacy-provider";
 import { useToast } from "@/components/toast";
 import { addDaysISO, todayISO } from "@/lib/dates";
 import { mapCheckinRow } from "@/lib/checkin";
+import { mapLimiteRow } from "@/lib/gastos";
 import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
 import {
   dataMensalDaParcela,
@@ -41,6 +42,7 @@ import type {
   Checkin,
   Etiqueta,
   Habito,
+  Limite,
   Parcelamento,
   Plan,
   Recorrencia,
@@ -104,10 +106,11 @@ const PARCELAMENTO_COLUMNS =
   "id, titulo, valor_parcela, total_parcelas, numero_inicial, data_inicial, dia_do_mes, plano_id, etiqueta_id, ativo, quitado_em, valor_quitacao, criado_em";
 const CHECKIN_COLUMNS =
   "id, plano_id, semana_inicio, saldo_informado, saldo_projetado, saldo_realizado, observacao, criado_em";
+const LIMITE_COLUMNS = "id, etiqueta_id, valor_mensal, criado_em";
 const PARCELA_BATCH_SIZE = 200;
 
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-const SNAPSHOT_VERSION = 8;
+const SNAPSHOT_VERSION = 9;
 const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -137,6 +140,8 @@ const PARCELAMENTO_DELETE_ERROR = "Não foi possível excluir o parcelamento. El
 const PARCELAMENTO_QUITAR_ERROR = "Não foi possível quitar o parcelamento. Nada foi alterado.";
 const CHECKIN_SAVE_ERROR = "Não foi possível salvar o check-in. A alteração foi desfeita.";
 const CHECKIN_DELETE_ERROR = "Não foi possível excluir o check-in. Ele foi restaurado.";
+const LIMITE_SAVE_ERROR = "Não foi possível salvar o limite. A alteração foi desfeita.";
+const LIMITE_DELETE_ERROR = "Não foi possível remover o limite. Ele foi restaurado.";
 
 /* ----------------------------- Ordenação ----------------------------- */
 
@@ -313,6 +318,21 @@ function compareCheckins(a: Checkin, b: Checkin): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+function sameLimite(a: Limite, b: Limite): boolean {
+  return (
+    a.id === b.id &&
+    a.etiqueta_id === b.etiqueta_id &&
+    a.valor_mensal === b.valor_mensal
+  );
+}
+
+function compareLimites(a: Limite, b: Limite): number {
+  if (a.etiqueta_id !== b.etiqueta_id) {
+    return a.etiqueta_id < b.etiqueta_id ? -1 : 1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 function sameList<T>(a: T[], b: T[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -339,6 +359,7 @@ type State = {
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
+  limites: Limite[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -356,6 +377,7 @@ type Action =
     recorrencias: Recorrencia[];
     parcelamentos: Parcelamento[];
     checkins: Checkin[];
+    limites: Limite[];
   }
   | { type: "reset" }
   | { type: "loading" }
@@ -370,6 +392,7 @@ type Action =
     recorrencias: Recorrencia[];
     parcelamentos: Parcelamento[];
     checkins: Checkin[];
+    limites: Limite[];
     locked: ReadonlySet<string>;
   }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
@@ -395,6 +418,7 @@ type Action =
     habitoIds: ReadonlySet<string>;
     recorrenciaIds: ReadonlySet<string>;
     parcelamentoIds: ReadonlySet<string>;
+    restoredLimites: Limite[];
   }
   | { type: "addHabito"; habito: Habito }
   | { type: "updateHabito"; id: string; changes: Partial<Habito>; guard?: Partial<Habito> }
@@ -443,7 +467,9 @@ type Action =
     linkedTaskIds: ReadonlySet<string>;
   }
   | { type: "saveCheckin"; checkin: Checkin }
-  | { type: "removeCheckin"; id: string };
+  | { type: "removeCheckin"; id: string }
+  | { type: "setLimite"; limite: Limite }
+  | { type: "removeLimite"; etiquetaId: string; id?: string };
 
 const INITIAL_STATE: State = {
   tasks: [],
@@ -454,6 +480,7 @@ const INITIAL_STATE: State = {
   recorrencias: [],
   parcelamentos: [],
   checkins: [],
+  limites: [],
   status: "loading",
   today: null,
 };
@@ -512,6 +539,7 @@ function reducer(state: State, action: Action): State {
           recorrencias: action.recorrencias,
           parcelamentos: action.parcelamentos,
           checkins: action.checkins,
+          limites: action.limites,
           status: "ready",
         };
     case "reset":
@@ -566,6 +594,13 @@ function reducer(state: State, action: Action): State {
         sameCheckin,
         compareCheckins,
       );
+      const limites = mergeById(
+        state.limites,
+        action.limites,
+        action.locked,
+        sameLimite,
+        compareLimites,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
@@ -574,7 +609,8 @@ function reducer(state: State, action: Action): State {
         registros === state.registros &&
         recorrencias === state.recorrencias &&
         parcelamentos === state.parcelamentos &&
-        checkins === state.checkins
+        checkins === state.checkins &&
+        limites === state.limites
         ? state
         : {
           ...state,
@@ -586,6 +622,7 @@ function reducer(state: State, action: Action): State {
           recorrencias,
           parcelamentos,
           checkins,
+          limites,
           status: "ready",
         };
     }
@@ -687,7 +724,7 @@ function reducer(state: State, action: Action): State {
       return { ...state, etiquetas };
     }
     case "removeEtiqueta": {
-      // Os itens, hábitos e recorrências ficam, só perdem a etiqueta (o banco zera etiqueta_id).
+      // Os itens, hábitos e recorrências ficam, só perdem a etiqueta (o banco zera etiqueta_id e remove o limite em cascata).
       const etiquetas = state.etiquetas.filter((item) => item.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.etiqueta_id === action.id ? { ...task, etiqueta_id: null } : task,
@@ -701,7 +738,8 @@ function reducer(state: State, action: Action): State {
       const parcelamentos = state.parcelamentos.map((parc) =>
         parc.etiqueta_id === action.id ? { ...parc, etiqueta_id: null } : parc,
       );
-      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos };
+      const limites = state.limites.filter((lim) => lim.etiqueta_id !== action.id);
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, limites };
     }
     case "restoreEtiqueta": {
       const etiquetas = [
@@ -728,7 +766,17 @@ function reducer(state: State, action: Action): State {
           ? { ...parc, etiqueta_id: action.etiqueta.id }
           : parc,
       );
-      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos };
+      const restoredIds = new Set(action.restoredLimites.map((lim) => lim.id));
+      const limites =
+        action.restoredLimites.length === 0
+          ? state.limites
+          : [
+            ...state.limites.filter(
+              (lim) => !restoredIds.has(lim.id) && lim.etiqueta_id !== action.etiqueta.id,
+            ),
+            ...action.restoredLimites,
+          ].sort(compareLimites);
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, limites };
     }
     case "addHabito": {
       const habitos = [
@@ -969,6 +1017,25 @@ function reducer(state: State, action: Action): State {
       const checkins = state.checkins.filter((item) => item.id !== action.id);
       return checkins.length === state.checkins.length ? state : { ...state, checkins };
     }
+    case "setLimite": {
+      const limites = [
+        ...state.limites.filter(
+          (item) =>
+            item.id !== action.limite.id &&
+            item.etiqueta_id !== action.limite.etiqueta_id,
+        ),
+        action.limite,
+      ].sort(compareLimites);
+      return { ...state, limites };
+    }
+    case "removeLimite": {
+      const limites = state.limites.filter(
+        (item) =>
+          item.etiqueta_id !== action.etiquetaId &&
+          (action.id === undefined || item.id !== action.id),
+      );
+      return limites.length === state.limites.length ? state : { ...state, limites };
+    }
   }
 }
 
@@ -1111,6 +1178,7 @@ type Snapshot = {
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
+  limites: Limite[];
 };
 
 function isParcelamentoLike(value: unknown): value is Parcelamento {
@@ -1144,6 +1212,16 @@ function isCheckinLike(value: unknown): value is Checkin {
   );
 }
 
+function isLimiteLike(value: unknown): value is Limite {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.etiqueta_id === "string" &&
+    typeof row.valor_mensal === "number"
+  );
+}
+
 function readSnapshot(userId: string): Snapshot | null {
   const raw = storageGet(SNAPSHOT_PREFIX + userId);
   if (!raw) return null;
@@ -1158,6 +1236,7 @@ function readSnapshot(userId: string): Snapshot | null {
       recorrencias?: unknown;
       parcelamentos?: unknown;
       checkins?: unknown;
+      limites?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
@@ -1168,6 +1247,7 @@ function readSnapshot(userId: string): Snapshot | null {
     if (!Array.isArray(parsed.recorrencias) || !parsed.recorrencias.every(isRecorrenciaLike)) return null;
     if (!Array.isArray(parsed.parcelamentos) || !parsed.parcelamentos.every(isParcelamentoLike)) return null;
     if (!Array.isArray(parsed.checkins) || !parsed.checkins.every(isCheckinLike)) return null;
+    if (!Array.isArray(parsed.limites) || !parsed.limites.every(isLimiteLike)) return null;
     return {
       tasks: parsed.tasks,
       plans: parsed.plans,
@@ -1177,6 +1257,7 @@ function readSnapshot(userId: string): Snapshot | null {
       recorrencias: parsed.recorrencias,
       parcelamentos: parsed.parcelamentos,
       checkins: parsed.checkins,
+      limites: parsed.limites,
     };
   } catch {
     return null;
@@ -1196,6 +1277,7 @@ function writeSnapshot(userId: string, snapshot: Snapshot): void {
       recorrencias: snapshot.recorrencias,
       parcelamentos: snapshot.parcelamentos,
       checkins: snapshot.checkins,
+      limites: snapshot.limites,
     }),
   );
 }
@@ -1302,6 +1384,16 @@ async function fetchAllCheckins(): Promise<Checkin[] | null> {
   return (data as Record<string, unknown>[]).map(mapCheckinRow);
 }
 
+/** Consulta única com todos os limites mensais por etiqueta do usuário. */
+async function fetchAllLimites(): Promise<Limite[] | null> {
+  const { data, error } = await createClient()
+    .from("limites")
+    .select(LIMITE_COLUMNS)
+    .order("etiqueta_id", { ascending: true });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapLimiteRow);
+}
+
 /** Monta a tarefa (parcela) de um parcelamento, com id novo gerado no navegador. */
 function buildParcelaTask(
   parc: Parcelamento,
@@ -1356,6 +1448,7 @@ type StateValue = {
   recorrencias: Recorrencia[];
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
+  limites: Limite[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -1397,6 +1490,8 @@ type ActionsValue = {
   ) => void;
   saveCheckin: (input: CheckinInput) => void;
   removeCheckin: (id: string) => void;
+  setLimite: (etiquetaId: string, valor: number) => void;
+  removeLimite: (etiquetaId: string) => void;
   refetch: () => Promise<boolean>;
 };
 
@@ -1616,6 +1711,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       let recorrencias: Recorrencia[] | null = null;
       let parcelamentos: Parcelamento[] | null = null;
       let checkins: Checkin[] | null = null;
+      let limites: Limite[] | null = null;
       try {
         [
           tasks,
@@ -1626,6 +1722,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
           recorrencias,
           parcelamentos,
           checkins,
+          limites,
         ] = await Promise.all([
           fetchAllTasks(),
           fetchAllPlans(),
@@ -1635,6 +1732,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
           fetchAllRecorrencias(),
           fetchAllParcelamentos(),
           fetchAllCheckins(),
+          fetchAllLimites(),
         ]);
       } catch {
         tasks = null;
@@ -1645,6 +1743,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias = null;
         parcelamentos = null;
         checkins = null;
+        limites = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (userIdRef.current !== forUser) return false;
@@ -1656,7 +1755,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         !registros ||
         !recorrencias ||
         !parcelamentos ||
-        !checkins
+        !checkins ||
+        !limites
       ) {
         dispatch({ type: "failed" });
         return false;
@@ -1678,6 +1778,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias,
         parcelamentos,
         checkins,
+        limites,
         locked,
       });
       setTimeout(() => {
@@ -1719,6 +1820,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       recorrencias: snapshot.recorrencias,
       parcelamentos: snapshot.parcelamentos,
       checkins: snapshot.checkins,
+      limites: snapshot.limites,
     });
   }, []);
 
@@ -1763,6 +1865,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             recorrencias: snapshot.recorrencias,
             parcelamentos: snapshot.parcelamentos,
             checkins: snapshot.checkins,
+            limites: snapshot.limites,
           });
         }
       }
@@ -1811,6 +1914,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias,
         parcelamentos,
         checkins,
+        limites,
         status,
       } = stateRef.current;
       const last = lastWrittenRef.current;
@@ -1824,7 +1928,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.registros === registros &&
         last.recorrencias === recorrencias &&
         last.parcelamentos === parcelamentos &&
-        last.checkins === checkins
+        last.checkins === checkins &&
+        last.limites === limites
       ) {
         return;
       }
@@ -1837,6 +1942,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias,
         parcelamentos,
         checkins,
+        limites,
       };
       writeSnapshot(id, {
         tasks,
@@ -1847,6 +1953,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias,
         parcelamentos,
         checkins,
+        limites,
       });
     }
 
@@ -1884,7 +1991,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         last.registros === state.registros &&
         last.recorrencias === state.recorrencias &&
         last.parcelamentos === state.parcelamentos &&
-        last.checkins === state.checkins
+        last.checkins === state.checkins &&
+        last.limites === state.limites
       ) {
         return;
       }
@@ -1897,6 +2005,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias: state.recorrencias,
         parcelamentos: state.parcelamentos,
         checkins: state.checkins,
+        limites: state.limites,
       };
       writeSnapshot(id, {
         tasks: state.tasks,
@@ -1907,6 +2016,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         recorrencias: state.recorrencias,
         parcelamentos: state.parcelamentos,
         checkins: state.checkins,
+        limites: state.limites,
       });
     }, SNAPSHOT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -2278,7 +2388,18 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const parcelamentoIds = stateRef.current.parcelamentos
         .filter((parc) => parc.etiqueta_id === id)
         .map((parc) => parc.id);
-      const allIds = [id, ...taskIds, ...habitoIds, ...recorrenciaIds, ...parcelamentoIds];
+      const removedLimites = stateRef.current.limites.filter(
+        (lim) => lim.etiqueta_id === id,
+      );
+      const limiteIds = removedLimites.map((lim) => lim.id);
+      const allIds = [
+        id,
+        ...taskIds,
+        ...habitoIds,
+        ...recorrenciaIds,
+        ...parcelamentoIds,
+        ...limiteIds,
+      ];
 
       beginMutation(allIds);
       dispatch({ type: "removeEtiqueta", id });
@@ -2303,6 +2424,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             habitoIds: new Set(habitoIds),
             recorrenciaIds: new Set(recorrenciaIds),
             parcelamentoIds: new Set(parcelamentoIds),
+            restoredLimites: removedLimites,
           });
           showToast(ETIQUETA_DELETE_ERROR);
         }
@@ -3297,6 +3419,103 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     [beginMutation, endMutation, showToast],
   );
 
+  const setLimite = useCallback(
+    (etiquetaId: string, valor: number) => {
+      const valorMensal = roundMoney(valor);
+      if (!(valorMensal > 0)) return;
+      const existing = stateRef.current.limites.find(
+        (lim) => lim.etiqueta_id === etiquetaId,
+      );
+      const id = existing?.id ?? crypto.randomUUID();
+      const limite: Limite = {
+        id,
+        etiqueta_id: etiquetaId,
+        valor_mensal: valorMensal,
+        criado_em: existing?.criado_em ?? new Date().toISOString(),
+      };
+
+      beginMutation([id]);
+      dispatch({ type: "setLimite", limite });
+
+      enqueue(`limite:${etiquetaId}`, async () => {
+        let ok = false;
+        let savedRow: Limite | null = null;
+        try {
+          const userId = await getUserId();
+          if (userId) {
+            const { data, error } = await createClient()
+              .from("limites")
+              .upsert(
+                {
+                  id,
+                  user_id: userId,
+                  etiqueta_id: etiquetaId,
+                  valor_mensal: valorMensal,
+                },
+                { onConflict: "user_id,etiqueta_id" },
+              )
+              .select(LIMITE_COLUMNS)
+              .maybeSingle();
+            if (!error && data) {
+              ok = true;
+              savedRow = mapLimiteRow(data as Record<string, unknown>);
+            }
+          }
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          if (existing) {
+            dispatch({ type: "setLimite", limite: existing });
+          } else {
+            dispatch({ type: "removeLimite", etiquetaId, id });
+          }
+          showToast(LIMITE_SAVE_ERROR);
+        } else if (savedRow) {
+          touch([savedRow.id]);
+          dispatch({ type: "setLimite", limite: savedRow });
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, getUserId, showToast, touch],
+  );
+
+  const removeLimite = useCallback(
+    (etiquetaId: string) => {
+      const existing = stateRef.current.limites.find(
+        (lim) => lim.etiqueta_id === etiquetaId || lim.id === etiquetaId,
+      );
+      if (!existing) return;
+
+      beginMutation([existing.id]);
+      dispatch({
+        type: "removeLimite",
+        etiquetaId: existing.etiqueta_id,
+        id: existing.id,
+      });
+
+      enqueue(`limite:${existing.etiqueta_id}`, async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient()
+            .from("limites")
+            .delete()
+            .eq("etiqueta_id", existing.etiqueta_id);
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation([existing.id]);
+        if (!ok) {
+          dispatch({ type: "setLimite", limite: existing });
+          showToast(LIMITE_DELETE_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
   const endCorrection = useCallback(() => setCorrectingTaskId(null), []);
 
   const stateValue = useMemo<StateValue>(
@@ -3309,6 +3528,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       recorrencias: state.recorrencias,
       parcelamentos: state.parcelamentos,
       checkins: state.checkins,
+      limites: state.limites,
       status: state.status,
       today: state.today,
       correctingTaskId,
@@ -3322,6 +3542,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       state.recorrencias,
       state.parcelamentos,
       state.checkins,
+      state.limites,
       state.status,
       state.today,
       correctingTaskId,
@@ -3355,6 +3576,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       quitarParcelamento,
       saveCheckin,
       removeCheckin,
+      setLimite,
+      removeLimite,
       endCorrection,
       refetch,
     }),
@@ -3384,6 +3607,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       quitarParcelamento,
       saveCheckin,
       removeCheckin,
+      setLimite,
+      removeLimite,
       endCorrection,
       refetch,
     ],

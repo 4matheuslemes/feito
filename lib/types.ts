@@ -118,6 +118,14 @@ export type Checkin = {
   criado_em?: string;
 };
 
+/** Linha da tabela public.limites. */
+export type Limite = {
+  id: string;
+  etiqueta_id: string;
+  valor_mensal: number;
+  criado_em?: string;
+};
+
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =
   | {
