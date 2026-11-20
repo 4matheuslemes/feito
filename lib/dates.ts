@@ -165,6 +165,14 @@ export function endOfWeekISO(iso: string): string {
   return addDaysISO(startOfWeekISO(iso), 6);
 }
 
+/** A segunda-feira estritamente seguinte à data informada (se hoje é segunda, retorna +7 dias). */
+export function nextMondayISO(iso: string): string {
+  const d = parseISODate(iso);
+  const day = d.getDay();
+  const daysUntilNextMonday = (8 - day) % 7 || 7;
+  return addDaysISO(iso, daysUntilNextMonday);
+}
+
 /** Ex.: "9 a 15 de novembro", "30 de novembro a 6 de dezembro". */
 export function formatDateRange(startISO: string, endISO: string): string {
   const start = parseISODate(startISO);

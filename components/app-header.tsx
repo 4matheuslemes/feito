@@ -6,8 +6,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { FeitoMark } from "@/components/feito-mark";
+import { ExportSheet } from "@/components/export-sheet";
 import {
   CheckIcon,
+  DownloadIcon,
   EventRepeatIcon,
   LabelIcon,
   LogoutIcon,
@@ -86,6 +88,7 @@ export function AppHeader() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
@@ -272,6 +275,18 @@ export function AppHeader() {
                 <span className="type-body-large">Etiquetas</span>
               </Link>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setExportOpen(true);
+                }}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <DownloadIcon size={24} className="text-on-surface-variant" />
+                <span className="type-body-large">Exportar dados</span>
+              </button>
+
               <Link
                 href="/definir-senha"
                 onClick={() => setOpen(false)}
@@ -296,6 +311,8 @@ export function AppHeader() {
           </div>,
           document.body,
         )}
+
+      {exportOpen && <ExportSheet onClose={() => setExportOpen(false)} />}
     </header>
   );
 }

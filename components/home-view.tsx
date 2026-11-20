@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { CheckinHomeCard } from "@/components/checkin-home-card";
 import { DayCard } from "@/components/day-card";
@@ -59,12 +60,22 @@ function compareForHome(a: Task, b: Task): number {
 }
 
 export function HomeView() {
-  const { tasks, plans, status, today, toggle, remove, refetch } = useTasks();
+  const {
+    tasks,
+    plans,
+    status,
+    today,
+    toggle,
+    remove,
+    postponeTasksToToday,
+    refetch,
+  } = useTasks();
   // Âncora da janela: null acompanha "hoje".
   const [anchorOverride, setAnchorOverride] = useState<string | null>(null);
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>(
     {},
   );
+  const [confirmMoveOverdue, setConfirmMoveOverdue] = useState(false);
 
   const anchor = anchorOverride ?? today;
   const isCurrentWeek = anchor !== null && anchor === today;
@@ -394,8 +405,63 @@ export function HomeView() {
           onTaskToggle={toggle}
           onTaskDelete={remove}
           overdueDate={formatShortWeekdayDay}
+          actionLabel="Adiar para hoje"
+          onAction={() => setConfirmMoveOverdue(true)}
         />
       )}
+
+      {confirmMoveOverdue &&
+        overdue.length > 0 &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <div
+              className="animate-fade-in fixed inset-0 z-[60] bg-scrim/32"
+              onClick={() => setConfirmMoveOverdue(false)}
+            />
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="confirm-overdue-title"
+              aria-describedby="confirm-overdue-desc"
+              className="animate-dialog-in relative z-[70] w-full max-w-[360px] rounded-xl bg-surface-container-high p-6 text-on-surface"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2 id="confirm-overdue-title" className="type-headline-small">
+                {overdue.length === 1
+                  ? "Mover 1 item atrasado para hoje?"
+                  : `Mover ${overdue.length} itens atrasados para hoje?`}
+              </h2>
+              <p
+                id="confirm-overdue-desc"
+                className="type-body-medium mt-4 text-on-surface-variant"
+              >
+                As datas serão atualizadas para hoje e você poderá desfazer logo
+                em seguida.
+              </p>
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmMoveOverdue(false)}
+                  className="state-layer type-label-large flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmMoveOverdue(false);
+                    postponeTasksToToday(overdue);
+                  }}
+                  className="state-layer type-label-large flex min-h-12 items-center justify-center rounded-full px-3 text-primary"
+                >
+                  Confirmar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* Cartões de grupo por dia (somente dias com itens) */}
       <div className="space-y-3">

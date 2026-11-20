@@ -13,7 +13,7 @@ import {
 } from "react";
 import { usePrivacy } from "@/components/privacy-provider";
 import { useToast } from "@/components/toast";
-import { addDaysISO, todayISO } from "@/lib/dates";
+import { addDaysISO, formatShortBR, todayISO } from "@/lib/dates";
 import { mapCheckinRow } from "@/lib/checkin";
 import { mapLimiteRow } from "@/lib/gastos";
 import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
@@ -120,7 +120,9 @@ const SNAPSHOT_DEBOUNCE_MS = 400;
 
 const TOGGLE_ERROR = "Não foi possível atualizar a tarefa. A alteração foi desfeita.";
 const DELETE_ERROR = "Não foi possível excluir. A tarefa foi restaurada.";
+const UNDO_DELETE_ERROR = "Não foi possível desfazer.";
 const EDIT_ERROR = "Não foi possível salvar o item. A alteração foi desfeita.";
+const DUPLICATE_DATE_ERROR = "Já existe um item dessa conta nessa data.";
 const PLAN_ADD_ERROR = "Não foi possível criar o plano. Tente de novo.";
 const PLAN_EDIT_ERROR = "Não foi possível salvar o plano. A alteração foi desfeita.";
 const PLAN_DELETE_ERROR = "Não foi possível excluir o plano. Ele foi restaurado.";
@@ -396,6 +398,7 @@ type Action =
     locked: ReadonlySet<string>;
   }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
+  | { type: "updateManyDates"; datesById: ReadonlyMap<string, string> }
   | { type: "remove"; ids: ReadonlySet<string> }
   | { type: "add"; tasks: Task[] }
   | { type: "addPlan"; plan: Plan }
@@ -636,6 +639,21 @@ function reducer(state: State, action: Action): State {
       if ("data" in action.changes || "titulo" in action.changes) {
         tasks.sort(compareTasks);
       }
+      return { ...state, tasks };
+    }
+    case "updateManyDates": {
+      if (action.datesById.size === 0) return state;
+      let changed = false;
+      const tasks = state.tasks.map((task) => {
+        const nextDate = action.datesById.get(task.id);
+        if (nextDate !== undefined && nextDate !== task.data) {
+          changed = true;
+          return { ...task, data: nextDate };
+        }
+        return task;
+      });
+      if (!changed) return state;
+      tasks.sort(compareTasks);
       return { ...state, tasks };
     }
     case "remove": {
@@ -1420,6 +1438,28 @@ function buildParcelaTask(
   };
 }
 
+/** Linha completa de public.tarefas para reinserir ou atualizar um item mantendo todos os campos. */
+function taskFullRow(task: Task, userId: string) {
+  return {
+    id: task.id,
+    user_id: userId,
+    titulo: task.titulo,
+    data: task.data,
+    feito: task.feito,
+    valor: task.valor,
+    tipo: task.tipo,
+    plano_id: task.plano_id,
+    etiqueta_id: task.etiqueta_id,
+    valor_pago: task.valor_pago ?? null,
+    feito_em: task.feito_em ?? null,
+    recorrencia_id: task.recorrencia_id ?? null,
+    parcelamento_id: task.parcelamento_id ?? null,
+    parcela_numero: task.parcela_numero ?? null,
+    grupo: task.grupo ?? null,
+    serie_id: task.serie_id ?? null,
+  };
+}
+
 /** Linha de public.tarefas para inserir/atualizar uma parcela. */
 function parcelaInsertRow(task: Task, userId: string) {
   return {
@@ -1465,6 +1505,8 @@ type ActionsValue = {
   removeSeries: (task: Task) => void;
   addMany: (tasks: Task[]) => void;
   updateTask: (id: string, changes: TaskEdit) => void;
+  postponeTask: (id: string, newDateISO: string) => void;
+  postponeTasksToToday: (tasksToMove: Task[]) => void;
   addPlan: (input: PlanInput) => void;
   updatePlan: (id: string, changes: PlanEdit) => void;
   removePlan: (id: string) => void;
@@ -1531,6 +1573,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
   const rerunGenerationRef = useRef(false);
   const lastFetchRef = useRef(0);
   const lastWrittenRef = useRef<Snapshot | null>(null);
+  /** Último item excluído individualmente (apenas em memória, nunca em localStorage). */
+  const lastDeletedTaskRef = useRef<Task | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -1839,6 +1883,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       chainsRef.current.clear();
       lastFetchRef.current = 0;
       lastWrittenRef.current = null;
+      lastDeletedTaskRef.current = null;
       dispatch({ type: "reset" });
     }
 
@@ -2104,12 +2149,16 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
       enqueue(id, async () => {
         let ok = false;
+        let isDuplicate = false;
         try {
           const { data, error } = await createClient()
             .from("tarefas")
             .update(changes)
             .eq("id", id)
             .select("id");
+          if (error) {
+            isDuplicate = (error as { code?: string }).code === "23505";
+          }
           ok = !error && !!data && data.length > 0;
         } catch {
           ok = false;
@@ -2117,7 +2166,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         endMutation([id]);
         if (!ok) {
           dispatch({ type: "update", id, changes: previous, guard: changes });
-          showToast(EDIT_ERROR);
+          showToast(isDuplicate ? DUPLICATE_DATE_ERROR : EDIT_ERROR);
         }
       });
     },
@@ -2153,11 +2202,251 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     (task: Task) => {
       const target =
         stateRef.current.tasks.find((item) => item.id === task.id) ?? task;
-      removeMany([target], () =>
-        createClient().from("tarefas").delete().eq("id", target.id),
-      );
+      const snapshot: Task = { ...target };
+      lastDeletedTaskRef.current = snapshot;
+
+      beginMutation([snapshot.id]);
+      dispatch({ type: "remove", ids: new Set([snapshot.id]) });
+
+      showToast("Item excluído", {
+        durationMs: 6000,
+        action: {
+          label: "Desfazer",
+          onAction: () => {
+            const toRestore = lastDeletedTaskRef.current;
+            if (!toRestore || toRestore.id !== snapshot.id) return;
+            lastDeletedTaskRef.current = null;
+
+            beginMutation([toRestore.id]);
+            dispatch({ type: "add", tasks: [toRestore] });
+
+            enqueue(toRestore.id, async () => {
+              let ok = false;
+              try {
+                const supabase = createClient();
+                let userId = userIdRef.current;
+                if (!userId) {
+                  const { data } = await supabase.auth.getSession();
+                  userId = data.session?.user?.id ?? null;
+                }
+                if (userId) {
+                  const { error } = await supabase
+                    .from("tarefas")
+                    .insert(taskFullRow(toRestore, userId));
+                  ok = !error;
+                }
+              } catch {
+                ok = false;
+              }
+              endMutation([toRestore.id]);
+              if (!ok) {
+                dispatch({ type: "remove", ids: new Set([toRestore.id]) });
+                showToast(UNDO_DELETE_ERROR);
+              }
+            });
+          },
+        },
+      });
+
+      enqueue(snapshot.id, async () => {
+        let ok = false;
+        try {
+          const { error } = await createClient()
+            .from("tarefas")
+            .delete()
+            .eq("id", snapshot.id);
+          ok = !error;
+        } catch {
+          ok = false;
+        }
+        endMutation([snapshot.id]);
+        if (!ok) {
+          if (lastDeletedTaskRef.current?.id === snapshot.id) {
+            lastDeletedTaskRef.current = null;
+          }
+          dispatch({ type: "add", tasks: [snapshot] });
+          showToast(DELETE_ERROR);
+        }
+      });
     },
-    [removeMany],
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const postponeTask = useCallback(
+    (id: string, newDateISO: string) => {
+      const current = stateRef.current.tasks.find((item) => item.id === id);
+      if (!current) return;
+      const previousDate = current.data;
+      if (previousDate === newDateISO) return;
+
+      beginMutation([id]);
+      dispatch({ type: "update", id, changes: { data: newDateISO } });
+
+      showToast(`Item adiado para ${formatShortBR(newDateISO)}`, {
+        durationMs: 6000,
+        action: {
+          label: "Desfazer",
+          onAction: () => {
+            beginMutation([id]);
+            dispatch({ type: "update", id, changes: { data: previousDate } });
+            enqueue(id, async () => {
+              let ok = false;
+              try {
+                const { data, error } = await createClient()
+                  .from("tarefas")
+                  .update({ data: previousDate })
+                  .eq("id", id)
+                  .select("id");
+                ok = !error && !!data && data.length > 0;
+              } catch {
+                ok = false;
+              }
+              endMutation([id]);
+              if (!ok) {
+                dispatch({
+                  type: "update",
+                  id,
+                  changes: { data: newDateISO },
+                  guard: { data: previousDate },
+                });
+                showToast(EDIT_ERROR);
+              }
+            });
+          },
+        },
+      });
+
+      enqueue(id, async () => {
+        let ok = false;
+        let isDuplicate = false;
+        try {
+          const { data, error } = await createClient()
+            .from("tarefas")
+            .update({ data: newDateISO })
+            .eq("id", id)
+            .select("id");
+          if (error) {
+            isDuplicate = (error as { code?: string }).code === "23505";
+          }
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation([id]);
+        if (!ok) {
+          dispatch({
+            type: "update",
+            id,
+            changes: { data: previousDate },
+            guard: { data: newDateISO },
+          });
+          showToast(isDuplicate ? DUPLICATE_DATE_ERROR : EDIT_ERROR);
+        }
+      });
+    },
+    [beginMutation, endMutation, enqueue, showToast],
+  );
+
+  const postponeTasksToToday = useCallback(
+    (tasksToMove: Task[]) => {
+      const today = stateRef.current.today ?? todayISO();
+      const targets = tasksToMove
+        .map(
+          (t) => stateRef.current.tasks.find((item) => item.id === t.id) ?? t,
+        )
+        .filter((t) => !t.feito && t.data < today);
+      if (targets.length === 0) return;
+
+      const snapshots = targets.map((t) => ({ ...t }));
+      const ids = snapshots.map((t) => t.id);
+      const originalDates = new Map(snapshots.map((t) => [t.id, t.data]));
+      const todayDates = new Map(snapshots.map((t) => [t.id, today]));
+
+      beginMutation(ids);
+      dispatch({ type: "updateManyDates", datesById: todayDates });
+
+      const count = snapshots.length;
+      const toastMsg =
+        count === 1
+          ? "1 item movido para hoje"
+          : `${count} itens movidos para hoje`;
+
+      showToast(toastMsg, {
+        durationMs: 6000,
+        action: {
+          label: "Desfazer",
+          onAction: () => {
+            beginMutation(ids);
+            dispatch({ type: "updateManyDates", datesById: originalDates });
+
+            void (async () => {
+              let ok = false;
+              try {
+                const supabase = createClient();
+                const uniqueOriginalDates = new Set(originalDates.values());
+                if (uniqueOriginalDates.size === 1) {
+                  const [onlyDate] = uniqueOriginalDates;
+                  const { error } = await supabase
+                    .from("tarefas")
+                    .update({ data: onlyDate })
+                    .in("id", ids);
+                  ok = !error;
+                } else {
+                  let userId = userIdRef.current;
+                  if (!userId) {
+                    const { data } = await supabase.auth.getSession();
+                    userId = data.session?.user?.id ?? null;
+                  }
+                  if (userId) {
+                    const currentTasks = snapshots.map((snap) => {
+                      const live =
+                        stateRef.current.tasks.find((t) => t.id === snap.id) ??
+                        snap;
+                      return taskFullRow({ ...live, data: snap.data }, userId);
+                    });
+                    const { error } = await supabase
+                      .from("tarefas")
+                      .upsert(currentTasks, { onConflict: "id" });
+                    ok = !error;
+                  }
+                }
+              } catch {
+                ok = false;
+              }
+              endMutation(ids);
+              if (!ok) {
+                dispatch({ type: "updateManyDates", datesById: todayDates });
+                showToast(EDIT_ERROR);
+              }
+            })();
+          },
+        },
+      });
+
+      void (async () => {
+        let ok = false;
+        let isDuplicate = false;
+        try {
+          const { data, error } = await createClient()
+            .from("tarefas")
+            .update({ data: today })
+            .in("id", ids)
+            .select("id");
+          if (error) {
+            isDuplicate = (error as { code?: string }).code === "23505";
+          }
+          ok = !error && !!data && data.length > 0;
+        } catch {
+          ok = false;
+        }
+        endMutation(ids);
+        if (!ok) {
+          dispatch({ type: "updateManyDates", datesById: originalDates });
+          showToast(isDuplicate ? DUPLICATE_DATE_ERROR : EDIT_ERROR);
+        }
+      })();
+    },
+    [beginMutation, endMutation, showToast],
   );
 
   const removeSeries = useCallback(
@@ -3556,6 +3845,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       removeSeries,
       addMany,
       updateTask,
+      postponeTask,
+      postponeTasksToToday,
       addPlan,
       updatePlan,
       removePlan,
@@ -3587,6 +3878,8 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       removeSeries,
       addMany,
       updateTask,
+      postponeTask,
+      postponeTasksToToday,
       addPlan,
       updatePlan,
       removePlan,

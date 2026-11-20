@@ -10,6 +10,7 @@ import { AgendaWeek, type DayGroup } from "@/components/agenda-week";
 import {
   CloseIcon,
   ExpandMoreIcon,
+  SearchIcon,
   TaskAltIcon,
   TodayIcon,
   TuneIcon,
@@ -18,6 +19,7 @@ import {
 } from "@/components/icons";
 import { TagIcon } from "@/components/tag-icons";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
+import { TextField } from "@/components/text-field";
 import { useTasks } from "@/components/use-tasks";
 import {
   addDaysISO,
@@ -47,6 +49,14 @@ function formatMonthHeading(monthKey: string): string {
   return `${MONTH_NAMES[monthIndex] ?? month} de ${year}`;
 }
 
+/** Normaliza texto para busca sem diferenciar maiúsculas nem acentos (NFD). */
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 type WeekEntry = {
   weekStart: string;
   weekEnd: string;
@@ -67,20 +77,91 @@ export function AgendaView() {
   const [etiquetaFilter, setEtiquetaFilter] = useState<string | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
+
   const [monthOverrides, setMonthOverrides] = useState<Record<string, boolean>>(
     {},
   );
   const [weekOverrides, setWeekOverrides] = useState<Record<string, boolean>>(
     {},
   );
+  // Overrides temporários usados apenas enquanto uma busca está ativa
+  const [searchMonthOverrides, setSearchMonthOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [searchWeekOverrides, setSearchWeekOverrides] = useState<
+    Record<string, boolean>
+  >({});
+
+  const savedOverridesRef = useRef<{
+    months: Record<string, boolean>;
+    weeks: Record<string, boolean>;
+  } | null>(null);
+
   const didInitialScroll = useRef(false);
 
-  const toggleWeek = useCallback((weekStart: string) => {
-    setWeekOverrides((prev) => ({
-      ...prev,
-      [weekStart]: !(prev[weekStart] ?? false),
-    }));
+  const normalizedQuery = useMemo(
+    () => normalizeSearchText(searchQuery.trim()),
+    [searchQuery],
+  );
+  const isSearchActive = normalizedQuery.length > 0;
+
+  const handleOpenSearch = useCallback(() => {
+    if (!searchOpen) {
+      savedOverridesRef.current = {
+        months: { ...monthOverrides },
+        weeks: { ...weekOverrides },
+      };
+      setSearchMonthOverrides({});
+      setSearchWeekOverrides({});
+      setSearchOpen(true);
+      setSearchFocusTrigger((c) => c + 1);
+    } else {
+      setSearchFocusTrigger((c) => c + 1);
+    }
+  }, [searchOpen, monthOverrides, weekOverrides]);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery("");
+    setSearchMonthOverrides({});
+    setSearchWeekOverrides({});
+    if (savedOverridesRef.current) {
+      setMonthOverrides(savedOverridesRef.current.months);
+      setWeekOverrides(savedOverridesRef.current.weeks);
+    }
+    setSearchFocusTrigger((c) => c + 1);
   }, []);
+
+  const handleCloseSearch = useCallback(() => {
+    setSearchQuery("");
+    setSearchOpen(false);
+    setSearchMonthOverrides({});
+    setSearchWeekOverrides({});
+    if (savedOverridesRef.current) {
+      setMonthOverrides(savedOverridesRef.current.months);
+      setWeekOverrides(savedOverridesRef.current.weeks);
+      savedOverridesRef.current = null;
+    }
+  }, []);
+
+  const toggleWeek = useCallback(
+    (weekStart: string) => {
+      if (isSearchActive) {
+        setSearchWeekOverrides((prev) => ({
+          ...prev,
+          [weekStart]: !(prev[weekStart] ?? true),
+        }));
+      } else {
+        setWeekOverrides((prev) => ({
+          ...prev,
+          [weekStart]: !(prev[weekStart] ?? false),
+        }));
+      }
+    },
+    [isSearchActive],
+  );
 
   const hasActiveFilters =
     statusFilter !== "todos" || etiquetaFilter !== null;
@@ -96,11 +177,17 @@ export function AgendaView() {
   }, []);
 
   // Agrupamento por mês -> semana (segunda a domingo) -> dia
-  const { months, visibleDates } = useMemo(() => {
+  const { months, visibleDates, totalMatches } = useMemo(() => {
     const filteredTasks = tasks.filter((task) => {
       if (statusFilter === "pendentes" && task.feito) return false;
       if (statusFilter === "concluidos" && !task.feito) return false;
       if (etiquetaFilter !== null && task.etiqueta_id !== etiquetaFilter) {
+        return false;
+      }
+      if (
+        normalizedQuery.length > 0 &&
+        !normalizeSearchText(task.titulo).includes(normalizedQuery)
+      ) {
         return false;
       }
       return true;
@@ -162,8 +249,12 @@ export function AgendaView() {
     resultMonths.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
     datesList.sort();
 
-    return { months: resultMonths, visibleDates: datesList };
-  }, [tasks, statusFilter, etiquetaFilter]);
+    return {
+      months: resultMonths,
+      visibleDates: datesList,
+      totalMatches: filteredTasks.length,
+    };
+  }, [tasks, statusFilter, etiquetaFilter, normalizedQuery]);
 
   const allVisibleWeekKeys = useMemo(() => {
     return months.flatMap((m) => m.weeks.map((w) => w.weekStart));
@@ -171,9 +262,27 @@ export function AgendaView() {
 
   const allWeeksOpen =
     allVisibleWeekKeys.length > 0 &&
-    allVisibleWeekKeys.every((key) => weekOverrides[key] === true);
+    allVisibleWeekKeys.every((key) =>
+      isSearchActive
+        ? (searchWeekOverrides[key] ?? true) === true
+        : weekOverrides[key] === true,
+    );
 
   const toggleAll = useCallback(() => {
+    if (isSearchActive) {
+      const nextVal = !allWeeksOpen;
+      setSearchMonthOverrides((prev) => {
+        const next = { ...prev };
+        for (const m of months) next[m.monthKey] = nextVal ? true : prev[m.monthKey] ?? true;
+        return next;
+      });
+      setSearchWeekOverrides((prev) => {
+        const next = { ...prev };
+        for (const key of allVisibleWeekKeys) next[key] = nextVal;
+        return next;
+      });
+      return;
+    }
     if (allWeeksOpen) {
       setWeekOverrides((prev) => {
         const next = { ...prev };
@@ -198,7 +307,7 @@ export function AgendaView() {
         return next;
       });
     }
-  }, [allWeeksOpen, allVisibleWeekKeys, months]);
+  }, [isSearchActive, allWeeksOpen, allVisibleWeekKeys, months]);
 
   const currentWeekStart = today ? startOfWeekISO(today) : null;
   const currentMonthKey = today ? today.slice(0, 7) : "";
@@ -273,12 +382,29 @@ export function AgendaView() {
 
   return (
     <div className="space-y-3 pb-24">
-      {/* 1) Cabeçalho da página: apenas título e três botões de ícone de 48px */}
+      {/* 1) Cabeçalho da página: título e quatro botões de ícone de 48px */}
       <header className="flex items-center justify-between pb-1">
         <h1 className="type-headline-medium text-on-surface">Agenda</h1>
 
         {tasks.length > 0 && (
           <div className="-mr-2 flex items-center">
+            {/* Botão Buscar */}
+            <button
+              type="button"
+              aria-label="Buscar"
+              aria-expanded={searchOpen}
+              onClick={handleOpenSearch}
+              className="state-layer relative flex size-12 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <SearchIcon size={24} />
+              {isSearchActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2.5 right-2.5 size-2 rounded-full bg-primary"
+                />
+              )}
+            </button>
+
             {/* Botão 1: Ir para hoje */}
             <button
               type="button"
@@ -324,6 +450,65 @@ export function AgendaView() {
           </div>
         )}
       </header>
+
+      {/* Barra de busca sob demanda */}
+      {searchOpen && (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <TextField
+              key={searchFocusTrigger}
+              label="Buscar itens"
+              value={searchQuery}
+              autoFocus
+              onChange={(event) => {
+                const val = event.target.value;
+                setSearchQuery(val);
+                if (val.trim().length === 0) {
+                  setSearchMonthOverrides({});
+                  setSearchWeekOverrides({});
+                  if (savedOverridesRef.current) {
+                    setMonthOverrides(savedOverridesRef.current.months);
+                    setWeekOverrides(savedOverridesRef.current.weeks);
+                  }
+                }
+              }}
+              leadingIcon={<SearchIcon size={24} />}
+              containerClass="bg-surface"
+              className="min-w-0 flex-1"
+              trailingSlot={
+                searchQuery.length > 0 ? (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca"
+                    onClick={handleClearSearch}
+                    className="state-layer type-label-medium flex h-10 items-center justify-center rounded-full px-3 text-primary"
+                  >
+                    Limpar
+                  </button>
+                ) : undefined
+              }
+            />
+            <button
+              type="button"
+              aria-label="Fechar busca"
+              onClick={handleCloseSearch}
+              className="state-layer mt-1 flex size-12 shrink-0 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <CloseIcon size={24} />
+            </button>
+          </div>
+
+          {isSearchActive && (
+            <p className="type-body-small px-1 text-on-surface-variant tabular-nums">
+              {totalMatches === 0
+                ? "Nenhum resultado"
+                : totalMatches === 1
+                  ? "1 resultado"
+                  : `${totalMatches} resultados`}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* 2) Filtros ativos: linha com chips pequenos removíveis */}
       {hasActiveFilters && (
@@ -388,28 +573,33 @@ export function AgendaView() {
         </section>
       )}
 
-      {/* Estado vazio para o filtro selecionado */}
+      {/* Estado vazio para o filtro ou busca selecionada */}
       {tasks.length > 0 && months.length === 0 && (
         <section className="rounded-lg bg-surface-container-low p-6 text-center">
           <p className="type-body-medium text-on-surface-variant">
-            Nenhum compromisso encontrado para os filtros selecionados.
+            {isSearchActive
+              ? "Nenhum resultado"
+              : "Nenhum compromisso encontrado para os filtros selecionados."}
           </p>
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            className="state-layer type-label-medium mt-3 inline-flex h-8 items-center justify-center rounded-lg border border-outline px-4 text-on-surface hover:bg-surface-container"
-          >
-            Limpar filtros
-          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="state-layer type-label-medium mt-3 inline-flex h-8 items-center justify-center rounded-lg border border-outline px-4 text-on-surface hover:bg-surface-container"
+            >
+              Limpar filtros
+            </button>
+          )}
         </section>
       )}
 
       {/* 4) Seções por mês: apenas título com chevron, tocável */}
       <div className="space-y-4">
         {months.map(({ monthKey, weeks }) => {
-          const isMonthExpanded =
-            monthOverrides[monthKey] ??
-            (currentMonthKey ? monthKey >= currentMonthKey : true);
+          const isMonthExpanded = isSearchActive
+            ? (searchMonthOverrides[monthKey] ?? true)
+            : (monthOverrides[monthKey] ??
+              (currentMonthKey ? monthKey >= currentMonthKey : true));
           const monthTitle = formatMonthHeading(monthKey);
           const contentId = `month-content-${monthKey}`;
 
@@ -419,12 +609,19 @@ export function AgendaView() {
                 type="button"
                 aria-expanded={isMonthExpanded}
                 aria-controls={contentId}
-                onClick={() =>
-                  setMonthOverrides((prev) => ({
-                    ...prev,
-                    [monthKey]: !isMonthExpanded,
-                  }))
-                }
+                onClick={() => {
+                  if (isSearchActive) {
+                    setSearchMonthOverrides((prev) => ({
+                      ...prev,
+                      [monthKey]: !isMonthExpanded,
+                    }));
+                  } else {
+                    setMonthOverrides((prev) => ({
+                      ...prev,
+                      [monthKey]: !isMonthExpanded,
+                    }));
+                  }
+                }}
                 className="state-layer flex min-h-12 w-full items-center justify-between py-1 text-left"
               >
                 <h2 className="type-title-medium text-on-surface">
@@ -448,7 +645,11 @@ export function AgendaView() {
                       weekEnd={week.weekEnd}
                       days={week.days}
                       allTasks={week.allTasks}
-                      expanded={weekOverrides[week.weekStart] ?? false}
+                      expanded={
+                        isSearchActive
+                          ? (searchWeekOverrides[week.weekStart] ?? true)
+                          : (weekOverrides[week.weekStart] ?? false)
+                      }
                       onToggle={toggleWeek}
                       onTaskToggle={toggle}
                       onTaskDelete={remove}

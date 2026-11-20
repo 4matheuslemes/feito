@@ -20,6 +20,9 @@ export type DayCardProps = {
   onTaskToggle: (task: Task) => void;
   onTaskDelete: (task: Task, scope: DeleteScope) => void;
   overdueDate?: (date: string) => string;
+  /** Botão de texto opcional no cabeçalho do cartão (ex.: "Adiar para hoje" em Atrasadas). */
+  actionLabel?: string;
+  onAction?: () => void;
   className?: string;
   /** Pula a renderização do cartão fora da tela (content-visibility) em listas longas. */
   deferRender?: boolean;
@@ -38,6 +41,8 @@ function DayCardBase({
   onTaskToggle,
   onTaskDelete,
   overdueDate,
+  actionLabel,
+  onAction,
   className,
   deferRender,
 }: DayCardProps) {
@@ -81,35 +86,49 @@ function DayCardBase({
           : undefined
       }
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={contentId}
-        onClick={() => onToggle(toggleKey)}
-        className="state-layer flex h-14 w-full items-center justify-between px-4 text-left"
-      >
-        <span
-          className={`type-title-medium flex items-center gap-2 ${
-            headingDateClass ?? ""
-          }`}
+      <div className="flex min-h-14 items-center justify-between">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={() => onToggle(toggleKey)}
+          className="state-layer flex min-h-14 min-w-0 flex-1 items-center justify-between px-4 text-left"
         >
-          <span>{title}</span>
-          {allDone && <CheckIcon size={18} className="shrink-0 text-primary" />}
-        </span>
-
-        <span
-          className={`type-body-small flex shrink-0 items-center gap-2 tabular-nums ${countClass}`}
-        >
-          {dateLabel && <span>{dateLabel}</span>}
-          <span>{countLabel}</span>
-          <ExpandMoreIcon
-            size={24}
-            className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
-              expanded ? "rotate-180" : ""
+          <span
+            className={`type-title-medium flex items-center gap-2 ${
+              headingDateClass ?? ""
             }`}
-          />
-        </span>
-      </button>
+          >
+            <span>{title}</span>
+            {allDone && <CheckIcon size={18} className="shrink-0 text-primary" />}
+          </span>
+
+          <span
+            className={`type-body-small flex shrink-0 items-center gap-2 tabular-nums ${countClass}`}
+          >
+            {dateLabel && <span>{dateLabel}</span>}
+            <span>{countLabel}</span>
+            <ExpandMoreIcon
+              size={24}
+              className={`shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
+                expanded ? "rotate-180" : ""
+              }`}
+            />
+          </span>
+        </button>
+
+        {actionLabel && onAction && (
+          <button
+            type="button"
+            onClick={onAction}
+            className={`state-layer type-label-large mr-1 inline-flex min-h-12 shrink-0 items-center justify-center rounded-full px-3 ${
+              isError ? "text-on-error-container" : "text-primary"
+            }`}
+          >
+            {actionLabel}
+          </button>
+        )}
+      </div>
 
       <div
         id={contentId}
@@ -165,6 +184,8 @@ function propsEqual(prev: DayCardProps, next: DayCardProps): boolean {
     prev.onTaskToggle === next.onTaskToggle &&
     prev.onTaskDelete === next.onTaskDelete &&
     prev.overdueDate === next.overdueDate &&
+    prev.actionLabel === next.actionLabel &&
+    prev.onAction === next.onAction &&
     prev.className === next.className &&
     prev.deferRender === next.deferRender &&
     sameItems(prev.items, next.items)

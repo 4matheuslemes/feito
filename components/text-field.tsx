@@ -39,6 +39,10 @@ export type TextFieldProps = {
   supportingText?: React.ReactNode;
   error?: boolean | string | null;
   leadingIcon?: React.ReactNode;
+  /** Elemento opcional à direita dentro do campo (ex.: botão limpar). */
+  trailingSlot?: React.ReactNode;
+  /** Foco automático ao montar. */
+  autoFocus?: boolean;
   /** Prefixo curto exibido dentro do campo quando o rótulo flutua (ex.: "R$"). */
   prefix?: string;
   /** Classe de fundo do contêiner pai para "cortar" a borda superior sob o rótulo flutuante (padrão: bg-surface-container-low). */
@@ -64,6 +68,8 @@ export function TextField({
   supportingText,
   error,
   leadingIcon,
+  trailingSlot,
+  autoFocus,
   prefix,
   containerClass = "bg-surface-container-low",
   className,
@@ -123,13 +129,16 @@ export function TextField({
       : "translate-y-4 translate-x-0 scale-100 bg-transparent";
 
   // Recuos horizontais do controle
+  const hasRightControl = isDate || Boolean(trailingSlot);
   const horizontalPaddingClass = leadingIcon
-    ? isDate
+    ? hasRightControl
       ? "pl-12 pr-12"
       : "pl-12 pr-4"
     : prefix
-      ? "pl-11 pr-4"
-      : isDate
+      ? hasRightControl
+        ? "pl-11 pr-12"
+        : "pl-11 pr-4"
+      : hasRightControl
         ? "pl-4 pr-12"
         : "px-4";
 
@@ -201,6 +210,7 @@ export function TextField({
             required={required}
             disabled={disabled}
             autoComplete={autoComplete}
+            autoFocus={autoFocus}
             inputMode={inputMode}
             maxLength={maxLength}
             aria-invalid={hasError ? true : undefined}
@@ -219,6 +229,12 @@ export function TextField({
         >
           {label}
         </label>
+
+        {!isDate && trailingSlot && (
+          <div className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
+            {trailingSlot}
+          </div>
+        )}
 
         {isDate && (
           <button
