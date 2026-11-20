@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBadgePreference } from "@/components/app-badge";
 import { useToast } from "@/components/toast";
 import { createClient } from "@/lib/supabase/client";
 
@@ -104,7 +105,9 @@ export function ServiceWorkerRegistrar() {
 
 export function PushSettings() {
   const { toast, showToast } = useToast();
+  const { badgeEnabled, setBadgeEnabled } = useBadgePreference();
   const [status, setStatus] = useState<PushStatus>("loading");
+  const [permissionGranted, setPermissionGranted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
   const mountedRef = useRef(true);
@@ -112,9 +115,16 @@ export function PushSettings() {
   const detectStatus = useCallback(async () => {
     await Promise.resolve();
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
-      if (mountedRef.current) setStatus("unsupported");
+      if (mountedRef.current) {
+        setPermissionGranted(false);
+        setStatus("unsupported");
+      }
       return;
     }
+
+    const grantedNow =
+      "Notification" in window && Notification.permission === "granted";
+    if (mountedRef.current) setPermissionGranted(grantedNow);
 
     if (!isStandaloneMode()) {
       if (mountedRef.current) setStatus("not-standalone");
@@ -174,6 +184,7 @@ export function PushSettings() {
           if (mountedRef.current) setStatus("off");
           return;
         }
+        if (mountedRef.current) setPermissionGranted(true);
 
         const vapidPublicKey =
           process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
@@ -336,6 +347,46 @@ export function PushSettings() {
               }`}
             >
               {sendingTest ? "Enviando…" : "Enviar teste agora"}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {permissionGranted && (
+        <div className="mt-1 flex min-h-14 items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 py-1">
+            <p className="type-body-large text-on-surface">
+              Selo no ícone do app
+            </p>
+            <p className="type-body-small mt-0.5 text-on-surface-variant">
+              {badgeEnabled
+                ? "Mostra a contagem de itens de hoje e atrasados."
+                : "Desligado."}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={badgeEnabled}
+            aria-label="Selo no ícone do app"
+            onClick={() => setBadgeEnabled(!badgeEnabled)}
+            className="state-layer -mr-2 flex size-12 shrink-0 items-center justify-center rounded-full"
+          >
+            <span
+              className={`relative inline-flex h-8 w-[52px] items-center rounded-full border-2 transition-colors duration-150 motion-reduce:transition-none ${
+                badgeEnabled
+                  ? "border-primary bg-primary"
+                  : "border-outline bg-surface-container-highest"
+              }`}
+            >
+              <span
+                className={`inline-block rounded-full transition-all duration-150 motion-reduce:transition-none ${
+                  badgeEnabled
+                    ? "size-6 translate-x-5 bg-on-primary"
+                    : "size-4 translate-x-1.5 bg-outline"
+                }`}
+              />
             </span>
           </button>
         </div>

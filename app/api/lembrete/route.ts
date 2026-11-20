@@ -2,6 +2,13 @@ import { timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import * as webpush from "web-push";
+import { semanaDoCheckin } from "@/lib/checkin";
+import { parseISODate, startOfWeekISO } from "@/lib/dates";
+import {
+  habitosParaHoje,
+  mapHabitoRow,
+  mapRegistroHabitoRow,
+} from "@/lib/habits";
 
 const SIX_HOURS_SECONDS = 6 * 60 * 60;
 
@@ -12,6 +19,8 @@ type SubscriptionRow = {
   p256dh: string;
   auth: string;
 };
+
+export type CheckinReminderKind = "domingo" | "segunda" | null | false;
 
 export function isValidBearer(authHeader: string, secret: string): boolean {
   const expected = `Bearer ${secret}`;
@@ -35,30 +44,48 @@ export function todayInCampoGrandeISO(now: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Monta a frase de contagens em pt-BR com concordância correta, ou null se zero. */
+/**
+ * Monta a frase de contagens em pt-BR (itens, hábitos, check-in), ou null se todas as partes forem vazias.
+ */
 export function buildReminderBody(
   hojeCount: number,
   atrasadasCount: number,
+  habitosCount: number = 0,
+  checkinKind: CheckinReminderKind = null,
 ): string | null {
-  if (hojeCount <= 0 && atrasadasCount <= 0) return null;
+  const parts: string[] = [];
 
   if (hojeCount > 0 && atrasadasCount > 0) {
     const hojePart = hojeCount === 1 ? "1 item" : `${hojeCount} itens`;
     const atrasadoPart =
       atrasadasCount === 1 ? "1 atrasado" : `${atrasadasCount} atrasados`;
-    return `Hoje: ${hojePart} e ${atrasadoPart}.`;
-  }
-
-  if (hojeCount > 0) {
+    parts.push(`Hoje: ${hojePart} e ${atrasadoPart}.`);
+  } else if (hojeCount > 0) {
     const hojePart = hojeCount === 1 ? "1 item" : `${hojeCount} itens`;
-    return `Hoje: ${hojePart}.`;
+    parts.push(`Hoje: ${hojePart}.`);
+  } else if (atrasadasCount > 0) {
+    const atrasadoPart =
+      atrasadasCount === 1
+        ? "1 item atrasado"
+        : `${atrasadasCount} itens atrasados`;
+    parts.push(`${atrasadoPart}.`);
   }
 
-  const atrasadoPart =
-    atrasadasCount === 1
-      ? "1 item atrasado"
-      : `${atrasadasCount} itens atrasados`;
-  return `${atrasadoPart}.`;
+  if (habitosCount > 0) {
+    parts.push(
+      habitosCount === 1
+        ? "1 hábito para hoje."
+        : `${habitosCount} hábitos para hoje.`,
+    );
+  }
+
+  if (checkinKind === "domingo") {
+    parts.push("Hoje é dia de check-in.");
+  } else if (checkinKind === "segunda") {
+    parts.push("Check-in da semana passada pendente.");
+  }
+
+  return parts.length > 0 ? parts.join(" ") : null;
 }
 
 export async function GET(request: NextRequest) {
@@ -121,6 +148,10 @@ export async function GET(request: NextRequest) {
   }
 
   const hoje = todayInCampoGrandeISO();
+  const inicioSemana = startOfWeekISO(hoje);
+  const dayOfWeek = parseISODate(hoje).getDay();
+  const isCheckinDay = dayOfWeek === 0 || dayOfWeek === 1;
+
   const usuarios = byUser.size;
   let enviados = 0;
   let pulados = 0;
@@ -129,12 +160,23 @@ export async function GET(request: NextRequest) {
   const dryPorUsuario: {
     hoje: number;
     atrasados: number;
+    habitos: number;
+    checkin: boolean;
+    badge: number;
     assinaturas: number;
     enviaria: boolean;
   }[] = [];
 
   for (const [userId, userSubs] of byUser.entries()) {
-    const [hojeRes, atrasadasRes] = await Promise.all([
+    const [
+      hojeRes,
+      atrasadasRes,
+      habitosRes,
+      registrosRes,
+      planosRes,
+      tarefasComValorRes,
+      checkinsRes,
+    ] = await Promise.all([
       supabaseAdmin
         .from("tarefas")
         .select("id", { count: "exact", head: true })
@@ -147,21 +189,122 @@ export async function GET(request: NextRequest) {
         .eq("user_id", userId)
         .eq("feito", false)
         .lt("data", hoje),
+      supabaseAdmin
+        .from("habitos")
+        .select(
+          "id, titulo, meta_semanal, data_inicio, data_fim, etiqueta_id, ativo",
+        )
+        .eq("user_id", userId)
+        .eq("ativo", true)
+        .lte("data_inicio", hoje),
+      supabaseAdmin
+        .from("habito_registros")
+        .select("id, habito_id, data")
+        .eq("user_id", userId)
+        .gte("data", inicioSemana)
+        .lte("data", hoje),
+      isCheckinDay
+        ? supabaseAdmin
+            .from("planos")
+            .select("id, data_fim")
+            .eq("user_id", userId)
+        : Promise.resolve({ data: [], error: null }),
+      isCheckinDay
+        ? supabaseAdmin
+            .from("tarefas")
+            .select("plano_id")
+            .eq("user_id", userId)
+            .not("plano_id", "is", null)
+            .not("valor", "is", null)
+            .not("tipo", "is", null)
+        : Promise.resolve({ data: [], error: null }),
+      isCheckinDay
+        ? supabaseAdmin
+            .from("checkins")
+            .select("plano_id, semana_inicio")
+            .eq("user_id", userId)
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
-    if (hojeRes.error || atrasadasRes.error) {
+    if (
+      hojeRes.error ||
+      atrasadasRes.error ||
+      habitosRes.error ||
+      registrosRes.error ||
+      planosRes.error ||
+      tarefasComValorRes.error ||
+      checkinsRes.error
+    ) {
       falhas += 1;
       continue;
     }
 
     const hojeCount = hojeRes.count ?? 0;
     const atrasadasCount = atrasadasRes.count ?? 0;
-    const body = buildReminderBody(hojeCount, atrasadasCount);
+    const badge = hojeCount + atrasadasCount;
+
+    const habitosAtivos = ((habitosRes.data ?? []) as Record<string, unknown>[]).map(
+      mapHabitoRow,
+    );
+    const registrosSemana = (
+      (registrosRes.data ?? []) as Record<string, unknown>[]
+    ).map(mapRegistroHabitoRow);
+    const habitosCount = habitosParaHoje(habitosAtivos, registrosSemana, hoje);
+
+    let checkinKind: CheckinReminderKind = null;
+    if (isCheckinDay) {
+      const planosComValor = new Set<string>();
+      for (const row of (tarefasComValorRes.data ?? []) as {
+        plano_id?: unknown;
+      }[]) {
+        if (typeof row.plano_id === "string" && row.plano_id !== "") {
+          planosComValor.add(row.plano_id);
+        }
+      }
+      const userCheckins = (
+        (checkinsRes.data ?? []) as {
+          plano_id?: unknown;
+          semana_inicio?: unknown;
+        }[]
+      ).map((r) => ({
+        plano_id: String(r.plano_id ?? ""),
+        semana_inicio: String(r.semana_inicio ?? ""),
+      }));
+
+      const planosAtivosComValor = (
+        (planosRes.data ?? []) as { id?: unknown; data_fim?: unknown }[]
+      ).filter((p) => {
+        const id = typeof p.id === "string" ? p.id : "";
+        if (!id || !planosComValor.has(id)) return false;
+        const dataFim =
+          typeof p.data_fim === "string" && p.data_fim !== ""
+            ? p.data_fim
+            : null;
+        return dataFim === null || dataFim >= hoje;
+      });
+
+      const precisaCheckin = planosAtivosComValor.some(
+        (p) => semanaDoCheckin(hoje, userCheckins, String(p.id)) !== null,
+      );
+      if (precisaCheckin) {
+        checkinKind = dayOfWeek === 0 ? "domingo" : "segunda";
+      }
+    }
+
+    const body = buildReminderBody(
+      hojeCount,
+      atrasadasCount,
+      habitosCount,
+      checkinKind,
+    );
 
     if (isDry) {
       dryPorUsuario.push({
         hoje: hojeCount,
         atrasados: atrasadasCount,
+        habitos: habitosCount,
+        checkin: Boolean(checkinKind),
+        badge,
         assinaturas: userSubs.length,
         enviaria: body !== null,
       });
@@ -195,6 +338,7 @@ export async function GET(request: NextRequest) {
       title: "Feito",
       body,
       url: "/",
+      badge,
     });
 
     let userSent = 0;

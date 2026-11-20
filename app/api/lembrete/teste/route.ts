@@ -72,6 +72,7 @@ export async function POST() {
     title: "Feito",
     body: "Teste: o lembrete diário está funcionando.",
     url: "/",
+    badge: 1,
   });
 
   let enviados = 0;

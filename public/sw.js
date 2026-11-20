@@ -6,10 +6,34 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+async function applySwBadge(badge) {
+  if (badge === null) return;
+  try {
+    const nav = self.navigator;
+    if (!nav) return;
+    if (
+      badge > 0 &&
+      "setAppBadge" in nav &&
+      typeof nav.setAppBadge === "function"
+    ) {
+      await nav.setAppBadge(badge);
+    } else if (
+      badge === 0 &&
+      "clearAppBadge" in nav &&
+      typeof nav.clearAppBadge === "function"
+    ) {
+      await nav.clearAppBadge();
+    }
+  } catch {
+    // Nunca impede a exibição da notificação caso o selo falhe.
+  }
+}
+
 self.addEventListener("push", (event) => {
   let title = "Feito";
   let body = "Você tem itens para hoje.";
   let url = "/";
+  let badge = null;
 
   if (event.data) {
     try {
@@ -24,6 +48,13 @@ self.addEventListener("push", (event) => {
         if (typeof parsed.url === "string" && parsed.url.trim() !== "") {
           url = parsed.url.trim();
         }
+        if (
+          typeof parsed.badge === "number" &&
+          Number.isInteger(parsed.badge) &&
+          parsed.badge >= 0
+        ) {
+          badge = parsed.badge;
+        }
       }
     } catch {
       // Mantém os valores padrão caso o payload não seja JSON válido.
@@ -31,11 +62,14 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: "/icons/icon-192.png",
-      data: { url },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, {
+        body,
+        icon: "/icons/icon-192.png",
+        data: { url },
+      }),
+      applySwBadge(badge),
+    ]),
   );
 });
 

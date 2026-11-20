@@ -248,3 +248,41 @@ export function ultimasSemanas(
 
   return resultado;
 }
+
+/**
+ * Quantidade de hábitos ativos em `hojeISO` (ativo = true, data_inicio <= hojeISO,
+ * data_fim vazia ou >= hojeISO) cuja meta da semana atual (segunda a domingo)
+ * ainda NÃO foi cumprida e que NÃO têm registro em `hojeISO`.
+ */
+export function habitosParaHoje(
+  habitos: readonly Habito[],
+  registros: readonly RegistroHabito[],
+  hojeISO: string,
+): number {
+  if (!hojeISO) return 0;
+  let total = 0;
+
+  for (const habito of habitos) {
+    if (!habito.ativo) continue;
+    if (habito.data_inicio > hojeISO) continue;
+    if (habito.data_fim !== null && habito.data_fim < hojeISO) continue;
+
+    const temRegistroHoje = registros.some(
+      (reg) => reg.habito_id === habito.id && reg.data === hojeISO,
+    );
+    if (temRegistroHoje) continue;
+
+    const registrosValidos = filtrarRegistrosVigentes(habito, registros);
+    const countSemana = contagemNaSemana(
+      habito.id,
+      registrosValidos,
+      hojeISO,
+      hojeISO,
+    );
+    if (metaCumprida(countSemana, habito.meta_semanal)) continue;
+
+    total += 1;
+  }
+
+  return total;
+}
