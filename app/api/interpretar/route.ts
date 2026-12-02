@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { GEMINI_ERROR_MESSAGES, GeminiError, callGemini } from "@/lib/gemini";
+import {
+  GEMINI_ERROR_MESSAGES,
+  GeminiError,
+  callGemini,
+  extractJsonObject,
+} from "@/lib/gemini";
 import {
   MAX_ITEMS_PER_ENTRY,
   DAY_NAMES,
@@ -41,28 +46,35 @@ export async function POST(request: Request) {
     let items: InterpretedItem[] | null = null;
     let lastError: unknown = null;
 
-    // O loop agora possui o próprio bloco try/catch para garantir as 2 tentativas
+    // Até 2 tentativas caso a resposta da IA venha fora do formato JSON esperado.
+    // Retries de erros transitórios HTTP/rede (5xx) ficam encapsulados em callGemini.
     for (let attempt = 0; attempt < 2 && !items; attempt += 1) {
       try {
         const output = await callGemini(texto, hoje, weekdayName, etiquetas);
-
-        // Limpa a formatação markdown (```json ... ```) caso a IA não obedeça o "SOMENTE JSON"
-        const cleanOutput = output.replace(/```json\n?/gi, '').replace(/```\n?/g, '').trim();
-
-        let jsonStr = cleanOutput;
-        const firstBrace = cleanOutput.indexOf("{");
-        const lastBrace = cleanOutput.lastIndexOf("}");
-        if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-          jsonStr = cleanOutput.slice(firstBrace, lastBrace + 1);
+        const jsonStr = extractJsonObject(output);
+        if (!jsonStr) {
+          lastError = new Error("Resposta da IA sem objeto JSON válido.");
+          console.warn(
+            `[interpretar] Tentativa ${attempt + 1} sem objeto JSON válido. Retentando...`,
+          );
+          continue;
         }
 
         items = parseInterpretation(jsonStr, hoje, etiquetas);
+        if (!items) {
+          lastError = new Error("JSON da IA não passou na validação de schema.");
+          console.warn(
+            `[interpretar] Tentativa ${attempt + 1} falhou na validação do JSON. Retentando...`,
+          );
+        }
       } catch (err) {
-        if (err instanceof GeminiError && (err.kind === "auth" || err.kind === "rate")) {
+        if (err instanceof GeminiError) {
           throw err;
         }
         lastError = err;
-        console.warn(`[interpretar] Tentativa ${attempt + 1} falhou no parse do JSON. Retentando...`);
+        console.warn(
+          `[interpretar] Tentativa ${attempt + 1} falhou no parse do JSON. Retentando...`,
+        );
       }
     }
 

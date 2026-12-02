@@ -40,6 +40,7 @@ export type {
   RecorrenciaInput,
   StoreStatus,
   TaskEdit,
+  TaskInput,
 } from "./tasks-store/types";
 
 const REVALIDATE_MIN_MS = 30_000;
@@ -99,7 +100,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
     return { runtime: storeRuntime, sync: syncController, actionsValue: actions };
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     runtime.setState(state);
     runtime.setDiscreet(discreet);
     runtime.setShowToast(showToast);

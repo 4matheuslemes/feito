@@ -185,6 +185,164 @@ describe("createTaskActions", () => {
     expect(getState().tasks[0]?.data).toBe("2026-04-10");
     expect(toasts[1]?.text).toBe("Já existe um item dessa conta nessa data.");
   });
+
+  it("createTasks persists batch, protects against concurrent revalidate, maps rows, and updates store", async () => {
+    let insertedRows: Array<Record<string, unknown>> = [];
+    let pendingDuringInsert = 0;
+
+    const supabase = {
+      from: (table: string) => {
+        expect(table).toBe("tarefas");
+        return {
+          insert: (rows: Array<Record<string, unknown>>) => {
+            insertedRows = rows;
+            pendingDuringInsert = runtime.pendingRef.current.size;
+            return {
+              select: async () => ({
+                data: rows.map((row) => ({
+                  ...row,
+                  grupo: null,
+                  criado_em: "2026-04-10T12:00:00Z",
+                  recorrencia_id: null,
+                  parcelamento_id: null,
+                  parcela_numero: null,
+                  valor_pago: null,
+                  feito_em: null,
+                  // Simula numeric retornando como string do PostgREST
+                  valor: row.valor === null ? null : String(row.valor),
+                })),
+                error: null,
+              }),
+            };
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    const { runtime, revalidate, getState } = makeHarness(supabase);
+    const actions = createTaskActions(runtime);
+
+    const created = await actions.createTasks([
+      {
+        titulo: "Conta de luz",
+        data: "2026-04-15",
+        feito: false,
+        serie_id: null,
+        valor: 210.5,
+        tipo: "saida",
+        plano_id: "p1",
+        etiqueta_id: "e1",
+      },
+      {
+        titulo: "Treino",
+        data: "2026-04-12",
+        feito: false,
+        serie_id: "serie-1",
+        valor: null,
+        tipo: null,
+        plano_id: null,
+        etiqueta_id: null,
+      },
+    ]);
+
+    expect(pendingDuringInsert).toBe(2);
+    expect(runtime.pendingRef.current.size).toBe(0);
+    expect(insertedRows).toHaveLength(2);
+    expect(insertedRows[0]?.user_id).toBe("user-1");
+    expect(created).toHaveLength(2);
+    expect(revalidate).not.toHaveBeenCalled();
+
+    // Estado ordenado por data (12 antes de 15) e valor convertido para número
+    expect(getState().tasks.map((t) => t.titulo)).toEqual([
+      "Treino",
+      "Conta de luz",
+    ]);
+    expect(getState().tasks[1]?.valor).toBe(210.5);
+    expect(runtime.touchedRef.current.has(getState().tasks[0]!.id)).toBe(true);
+    expect(runtime.touchedRef.current.has(getState().tasks[1]!.id)).toBe(true);
+  });
+
+  it("createTasks returns null without mutating state and clears pending lock on error", async () => {
+    const supabase = {
+      from: () => ({
+        insert: () => ({
+          select: async () => ({ data: null, error: { message: "db error" } }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    const { runtime, getState } = makeHarness(supabase);
+    const actions = createTaskActions(runtime);
+
+    const created = await actions.createTasks([
+      {
+        titulo: "Item que falha",
+        data: "2026-04-15",
+        feito: false,
+        serie_id: null,
+        valor: null,
+        tipo: null,
+        plano_id: null,
+        etiqueta_id: null,
+      },
+    ]);
+
+    expect(created).toBeNull();
+    expect(getState().tasks).toHaveLength(0);
+    expect(runtime.pendingRef.current.size).toBe(0);
+  });
+
+  it("createTasks triggers revalidate when server returns fewer rows than inserted", async () => {
+    const supabase = {
+      from: () => ({
+        insert: (rows: Array<Record<string, unknown>>) => ({
+          select: async () => ({
+            data: [
+              {
+                ...rows[0],
+                grupo: null,
+                criado_em: "2026-04-10T12:00:00Z",
+                recorrencia_id: null,
+                parcelamento_id: null,
+                parcela_numero: null,
+                valor_pago: null,
+                feito_em: null,
+              },
+            ],
+            error: null,
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    const { runtime, revalidate, getState } = makeHarness(supabase);
+    const actions = createTaskActions(runtime);
+
+    const created = await actions.createTasks([
+      {
+        titulo: "Item 1",
+        data: "2026-04-12",
+        serie_id: "s1",
+        valor: null,
+        tipo: null,
+        plano_id: null,
+        etiqueta_id: null,
+      },
+      {
+        titulo: "Item 2",
+        data: "2026-04-14",
+        serie_id: "s1",
+        valor: null,
+        tipo: null,
+        plano_id: null,
+        etiqueta_id: null,
+      },
+    ]);
+
+    expect(created).toHaveLength(1);
+    expect(getState().tasks).toHaveLength(1);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("createRecorrenciaActions", () => {

@@ -1,9 +1,13 @@
 import { formatShortBR, todayISO } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
-import { hasValue } from "@/lib/plans";
+import { hasValue, mapTaskRow } from "@/lib/plans";
 import type { Task } from "@/lib/types";
-import { isDuplicateKeyError, type StoreRuntime } from "./runtime";
-import type { ActionsValue, TaskEdit } from "./types";
+import {
+  TASK_COLUMNS,
+  isDuplicateKeyError,
+  type StoreRuntime,
+} from "./runtime";
+import type { ActionsValue, TaskEdit, TaskInput } from "./types";
 
 const TOGGLE_ERROR =
   "Não foi possível atualizar a tarefa. A alteração foi desfeita.";
@@ -43,6 +47,7 @@ export type TaskActions = Pick<
   | "postponeTask"
   | "postponeTasksToToday"
   | "addMany"
+  | "createTasks"
   | "endCorrection"
 >;
 
@@ -453,6 +458,52 @@ export function createTaskActions(runtime: StoreRuntime): TaskActions {
     runtime.dispatch({ type: "add", tasks });
   };
 
+  const createTasks = async (inputs: TaskInput[]): Promise<Task[] | null> => {
+    if (inputs.length === 0) return [];
+    const ids = inputs.map(() => crypto.randomUUID());
+    runtime.beginMutation(ids);
+
+    try {
+      const userId = await runtime.getUserId();
+      if (!userId) return null;
+
+      const rows = inputs.map((item, index) => ({
+        id: ids[index],
+        user_id: userId,
+        titulo: item.titulo,
+        data: item.data,
+        feito: item.feito ?? false,
+        serie_id: item.serie_id,
+        valor: item.valor,
+        tipo: item.tipo,
+        plano_id: item.plano_id,
+        etiqueta_id: item.etiqueta_id,
+      }));
+
+      const { data, error } = await runtime
+        .getSupabase()
+        .from("tarefas")
+        .insert(rows)
+        .select(TASK_COLUMNS);
+
+      if (error || !data) return null;
+
+      const created = (data as Record<string, unknown>[]).map(mapTaskRow);
+      if (created.length > 0) {
+        runtime.touch(created.map((task) => task.id));
+        runtime.dispatch({ type: "add", tasks: created });
+      }
+      if (created.length < rows.length) {
+        void runtime.revalidate();
+      }
+      return created;
+    } catch {
+      return null;
+    } finally {
+      runtime.endMutation(ids);
+    }
+  };
+
   const endCorrection = () => runtime.endCorrection();
 
   return {
@@ -463,6 +514,7 @@ export function createTaskActions(runtime: StoreRuntime): TaskActions {
     postponeTask,
     postponeTasksToToday,
     addMany,
+    createTasks,
     endCorrection,
   };
 }

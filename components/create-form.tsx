@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { AddIcon, CheckIcon, ExpandMoreIcon } from "@/components/icons";
+import {
+  AddIcon,
+  CheckIcon,
+  ExpandMoreIcon,
+  M3Spinner,
+} from "@/components/icons";
 import { EtiquetaSelectField } from "@/components/etiqueta-select-field";
 import {
   PlanSelectField,
@@ -10,7 +15,11 @@ import {
 } from "@/components/edit-task-sheet";
 import { usePrivacy } from "@/components/privacy-provider";
 import { TextField } from "@/components/text-field";
-import { useTasksActions, useTasksState } from "@/components/tasks-provider";
+import {
+  useTasksActions,
+  useTasksState,
+  type TaskInput,
+} from "@/components/tasks-provider";
 import {
   DAY_LETTERS,
   DAY_NAMES,
@@ -23,9 +32,7 @@ import {
   todayISO,
 } from "@/lib/dates";
 import { parseMoney } from "@/lib/money";
-import { mapTaskRow } from "@/lib/plans";
 import { proximaOcorrenciaMensal } from "@/lib/recurrence";
-import { createClient } from "@/lib/supabase/client";
 import type { InterpretedItem, ItemKind, TipoValor } from "@/lib/types";
 
 type Draft = {
@@ -337,27 +344,6 @@ function summarize(dates: string[]): string {
   return `Serão criados ${dates.length} itens, de ${formatShortBR(dates[0])} a ${formatShortBR(dates[dates.length - 1])}`;
 }
 
-function M3Spinner() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-6 animate-spin text-primary"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle
-        cx="12"
-        cy="12"
-        r="9"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeDasharray="42 18"
-      />
-    </svg>
-  );
-}
-
 export function CreateForm() {
   const pathname = usePathname();
   const [sessionKey, setSessionKey] = useState(0);
@@ -378,7 +364,7 @@ export function CreateForm() {
 function CreateFormContent({ onSaved }: { onSaved: () => void }) {
   const router = useRouter();
   const { plans, etiquetas } = useTasksState();
-  const { addMany, addHabito, addRecorrencia, refetch } = useTasksActions();
+  const { createTasks, addHabito, addRecorrencia } = useTasksActions();
   const { discreet } = usePrivacy();
 
   const [phase, setPhase] = useState<Phase>("input");
@@ -473,16 +459,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     setSaving(true);
     setSaveError(null);
     const today = todayISO();
-    const rows: {
-      titulo: string;
-      data: string;
-      feito: boolean;
-      serie_id: string | null;
-      valor: number | null;
-      tipo: TipoValor | null;
-      plano_id: string | null;
-      etiqueta_id: string | null;
-    }[] = [];
+    const rows: TaskInput[] = [];
     const habitDrafts: Draft[] = [];
     const mensalDrafts: Draft[] = [];
 
@@ -533,21 +510,12 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
     });
 
     if (rows.length > 0) {
-      // Grava direto no Supabase e recebe as linhas criadas para o store (sem refresh da página).
-      const { data, error } = await createClient()
-        .from("tarefas")
-        .insert(rows)
-        .select();
-      if (error) {
+      const created = await createTasks(rows);
+      if (!created) {
         setSaveError("Não foi possível salvar. Tente novamente.");
         setSaving(false);
         return;
       }
-      const created = (data ?? []).map((row) =>
-        mapTaskRow(row as Record<string, unknown>),
-      );
-      addMany(created);
-      if (created.length < rows.length) void refetch();
     }
 
     habitDrafts.forEach((draft) => {
@@ -660,7 +628,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
               >
                 {interpreting ? (
                   <>
-                    <M3Spinner />
+                    <M3Spinner size={24} variant="arc" className="size-6 text-primary" />
                     <span>Interpretando…</span>
                   </>
                 ) : (
@@ -1216,7 +1184,7 @@ function CreateFormContent({ onSaved }: { onSaved: () => void }) {
               >
                 {saving ? (
                   <>
-                    <M3Spinner />
+                    <M3Spinner size={24} variant="arc" className="size-6 text-primary" />
                     <span>Salvando…</span>
                   </>
                 ) : (

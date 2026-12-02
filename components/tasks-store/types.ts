@@ -8,9 +8,22 @@ import type {
   Recorrencia,
   RegistroHabito,
   Task,
+  TipoValor,
 } from "@/lib/types";
 
 export type StoreStatus = "loading" | "ready" | "error";
+
+/** Campos de uma nova tarefa criada em lote (única ou série semanal). */
+export type TaskInput = {
+  titulo: string;
+  data: string;
+  feito?: boolean;
+  serie_id: string | null;
+  valor: number | null;
+  tipo: TipoValor | null;
+  plano_id: string | null;
+  etiqueta_id: string | null;
+};
 
 /** Campos de uma tarefa que podem ser editados pelo usuário. */
 export type TaskEdit = Partial<
@@ -212,6 +225,7 @@ export type ActionsValue = {
   remove: (task: Task) => void;
   removeSeries: (task: Task) => void;
   addMany: (tasks: Task[]) => void;
+  createTasks: (inputs: TaskInput[]) => Promise<Task[] | null>;
   updateTask: (id: string, changes: TaskEdit) => void;
   postponeTask: (id: string, newDateISO: string) => void;
   postponeTasksToToday: (tasksToMove: Task[]) => void;

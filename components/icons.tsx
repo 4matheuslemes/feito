@@ -1,6 +1,14 @@
+import { useId } from "react";
+
 export type IconProps = {
   size?: number;
   className?: string;
+};
+
+export type SpinnerProps = {
+  size?: number;
+  className?: string;
+  variant?: "track" | "arc";
 };
 
 function BaseSvg({
@@ -244,6 +252,108 @@ export function DownloadIcon(props: IconProps) {
     <BaseSvg {...props}>
       <path d="M480-337q-8 0-15-2.5t-13-8.5L308-492q-12-12-11.5-28t11.5-28q12-12 28.5-12.5T365-549l75 75v-286q0-17 11.5-28.5T480-800q17 0 28.5 11.5T520-760v286l75-75q12-12 28.5-11.5T652-548q11 12 11.5 28T652-492L508-348q-6 6-13 8.5t-15 2.5ZM240-160q-33 0-56.5-23.5T160-240v-80q0-17 11.5-28.5T200-360q17 0 28.5 11.5T240-320v80h480v-80q0-17 11.5-28.5T760-360q17 0 28.5 11.5T800-320v80q0 33-23.5 56.5T720-160H240Z" />
     </BaseSvg>
+  );
+}
+
+const VISIBILITY_PATH =
+  "M480-320q75 0 127.5-52.5T660-500q0-75-52.5-127.5T480-680q-75 0-127.5 52.5T300-500q0 75 52.5 127.5T480-320Zm0-72q-45 0-76.5-31.5T372-500q0-45 31.5-76.5T480-608q45 0 76.5 31.5T588-500q0 45-31.5 76.5T480-392Zm0 192q-146 0-266-81.5T40-500q54-137 174-218.5T480-800q146 0 266 81.5T920-500q-54 137-174 218.5T480-200Zm0-80q113 0 207.5-59.5T832-500q-50-101-144.5-160.5T480-720q-113 0-207.5 59.5T128-500q50 101 144.5 160.5T480-280Z";
+
+export function VisibilityIcon(props: IconProps) {
+  return (
+    <BaseSvg {...props}>
+      <path d={VISIBILITY_PATH} />
+    </BaseSvg>
+  );
+}
+
+export function VisibilityOffIcon(props: IconProps) {
+  const maskId = useId();
+  return (
+    <BaseSvg {...props}>
+      <defs>
+        <mask id={maskId}>
+          <rect x="0" y="-960" width="960" height="960" fill="white" />
+          <line
+            x1="150"
+            y1="-810"
+            x2="810"
+            y2="-150"
+            stroke="black"
+            strokeWidth="120"
+            strokeLinecap="round"
+          />
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        <path d={VISIBILITY_PATH} />
+      </g>
+      <line
+        x1="160"
+        y1="-800"
+        x2="800"
+        y2="-160"
+        stroke="currentColor"
+        strokeWidth="60"
+        strokeLinecap="round"
+      />
+    </BaseSvg>
+  );
+}
+
+export function M3Spinner({
+  size = 18,
+  className,
+  variant = "track",
+}: SpinnerProps) {
+  const classes = className ? `animate-spin ${className}` : "animate-spin";
+
+  if (variant === "arc") {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+        className={classes}
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray="42 18"
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={classes}
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeOpacity="0.25"
+        strokeWidth="3"
+      />
+      <path
+        d="M12 3a9 9 0 0 1 9 9"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
