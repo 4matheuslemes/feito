@@ -1,4 +1,5 @@
 import { CORES_ETIQUETA } from "@/lib/plans";
+import { compareSonhos } from "@/lib/sonhos";
 import type {
   Checkin,
   Etiqueta,
@@ -8,12 +9,16 @@ import type {
   Plan,
   Recorrencia,
   RegistroHabito,
+  Sonho,
+  SonhoEtapa,
   Task,
 } from "@/lib/types";
 import type { Snapshot } from "./types";
 
+export { compareSonhos };
+
 /** Versão do formato do snapshot: mude ao alterar os campos para invalidar cópias antigas. */
-export const SNAPSHOT_VERSION = 9;
+export const SNAPSHOT_VERSION = 10;
 export const SNAPSHOT_PREFIX = "feito:dados:";
 /** Chaves de versões anteriores (só tarefas): sempre removidas. */
 export const LEGACY_SNAPSHOT_PREFIXES = ["feito:tarefas:v1:"];
@@ -208,6 +213,39 @@ export function sameLimite(a: Limite, b: Limite): boolean {
     a.id === b.id &&
     a.etiqueta_id === b.etiqueta_id &&
     a.valor_mensal === b.valor_mensal
+  );
+}
+
+export function sameSonhoEtapas(
+  a: readonly SonhoEtapa[],
+  b: readonly SonhoEtapa[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i].id !== b[i].id ||
+      a[i].titulo !== b[i].titulo ||
+      a[i].feito !== b[i].feito
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function sameSonho(a: Sonho, b: Sonho): boolean {
+  return (
+    a.id === b.id &&
+    a.titulo === b.titulo &&
+    a.descricao === b.descricao &&
+    a.valor_estimado === b.valor_estimado &&
+    a.prazo === b.prazo &&
+    a.etiqueta_id === b.etiqueta_id &&
+    a.realizado === b.realizado &&
+    a.realizado_em === b.realizado_em &&
+    a.criado_em === b.criado_em &&
+    sameSonhoEtapas(a.etapas, b.etapas)
   );
 }
 
@@ -430,6 +468,41 @@ export function isLimiteLike(value: unknown): value is Limite {
   );
 }
 
+export function isSonhoEtapaLike(value: unknown): value is SonhoEtapa {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    row.id.trim() !== "" &&
+    typeof row.titulo === "string" &&
+    row.titulo.trim() !== "" &&
+    typeof row.feito === "boolean"
+  );
+}
+
+export function isSonhoLike(value: unknown): value is Sonho {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.titulo === "string" &&
+    (row.descricao === null || typeof row.descricao === "string") &&
+    (row.valor_estimado === null ||
+      (typeof row.valor_estimado === "number" &&
+        Number.isFinite(row.valor_estimado) &&
+        row.valor_estimado >= 0)) &&
+    (row.prazo === null || typeof row.prazo === "string") &&
+    (row.etiqueta_id === null || typeof row.etiqueta_id === "string") &&
+    Array.isArray(row.etapas) &&
+    row.etapas.every(isSonhoEtapaLike) &&
+    typeof row.realizado === "boolean" &&
+    (row.realizado
+      ? row.realizado_em === null || typeof row.realizado_em === "string"
+      : row.realizado_em === null) &&
+    typeof row.criado_em === "string"
+  );
+}
+
 /* --------------------- Leitura e gravação snapshot -------------------- */
 
 export function readSnapshot(userId: string): Snapshot | null {
@@ -447,6 +520,7 @@ export function readSnapshot(userId: string): Snapshot | null {
       parcelamentos?: unknown;
       checkins?: unknown;
       limites?: unknown;
+      sonhos?: unknown;
     } | null;
     if (!parsed || parsed.v !== SNAPSHOT_VERSION) return null;
     if (!Array.isArray(parsed.tasks) || !parsed.tasks.every(isTaskLike)) return null;
@@ -458,6 +532,7 @@ export function readSnapshot(userId: string): Snapshot | null {
     if (!Array.isArray(parsed.parcelamentos) || !parsed.parcelamentos.every(isParcelamentoLike)) return null;
     if (!Array.isArray(parsed.checkins) || !parsed.checkins.every(isCheckinLike)) return null;
     if (!Array.isArray(parsed.limites) || !parsed.limites.every(isLimiteLike)) return null;
+    if (!Array.isArray(parsed.sonhos) || !parsed.sonhos.every(isSonhoLike)) return null;
     return {
       tasks: parsed.tasks,
       plans: parsed.plans,
@@ -468,6 +543,7 @@ export function readSnapshot(userId: string): Snapshot | null {
       parcelamentos: parsed.parcelamentos,
       checkins: parsed.checkins,
       limites: parsed.limites,
+      sonhos: parsed.sonhos,
     };
   } catch {
     return null;
@@ -488,6 +564,7 @@ export function writeSnapshot(userId: string, snapshot: Snapshot): void {
       parcelamentos: snapshot.parcelamentos,
       checkins: snapshot.checkins,
       limites: snapshot.limites,
+      sonhos: snapshot.sonhos,
     }),
   );
 }

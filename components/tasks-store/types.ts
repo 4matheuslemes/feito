@@ -7,6 +7,8 @@ import type {
   Plan,
   Recorrencia,
   RegistroHabito,
+  Sonho,
+  SonhoEtapa,
   Task,
   TipoValor,
 } from "@/lib/types";
@@ -64,6 +66,29 @@ export type ParcelamentoEdit = Partial<
 >;
 /** Dados de um check-in semanal (upsert por plano_id e semana_inicio). */
 export type CheckinInput = Omit<Checkin, "id" | "criado_em">;
+/** Campos de um novo sonho. */
+export type SonhoInput = {
+  titulo: string;
+  descricao: string | null;
+  valor_estimado: number | null;
+  prazo: string | null;
+  etiqueta_id: string | null;
+  etapas: SonhoEtapa[];
+};
+/** Campos editáveis de um sonho. */
+export type SonhoEdit = Partial<
+  Pick<
+    Sonho,
+    | "titulo"
+    | "descricao"
+    | "valor_estimado"
+    | "prazo"
+    | "etiqueta_id"
+    | "etapas"
+    | "realizado"
+    | "realizado_em"
+  >
+>;
 
 export type Snapshot = {
   tasks: Task[];
@@ -75,6 +100,7 @@ export type Snapshot = {
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
   limites: Limite[];
+  sonhos: Sonho[];
 };
 
 export type State = {
@@ -87,6 +113,7 @@ export type State = {
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
   limites: Limite[];
+  sonhos: Sonho[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -105,6 +132,7 @@ export type Action =
     parcelamentos: Parcelamento[];
     checkins: Checkin[];
     limites: Limite[];
+    sonhos: Sonho[];
   }
   | { type: "reset" }
   | { type: "loading" }
@@ -120,6 +148,7 @@ export type Action =
     parcelamentos: Parcelamento[];
     checkins: Checkin[];
     limites: Limite[];
+    sonhos: Sonho[];
     locked: ReadonlySet<string>;
   }
   | { type: "update"; id: string; changes: Partial<Task>; guard?: Partial<Task> }
@@ -147,6 +176,7 @@ export type Action =
     habitoIds: ReadonlySet<string>;
     recorrenciaIds: ReadonlySet<string>;
     parcelamentoIds: ReadonlySet<string>;
+    sonhoIds: ReadonlySet<string>;
     restoredLimites: Limite[];
   }
   | { type: "addHabito"; habito: Habito }
@@ -198,7 +228,11 @@ export type Action =
   | { type: "saveCheckin"; checkin: Checkin }
   | { type: "removeCheckin"; id: string }
   | { type: "setLimite"; limite: Limite }
-  | { type: "removeLimite"; etiquetaId: string; id?: string };
+  | { type: "removeLimite"; etiquetaId: string; id?: string }
+  | { type: "addSonho"; sonho: Sonho }
+  | { type: "updateSonho"; id: string; changes: Partial<Sonho>; guard?: Partial<Sonho> }
+  | { type: "removeSonho"; id: string }
+  | { type: "restoreSonho"; sonho: Sonho };
 
 export type StateValue = {
   tasks: Task[];
@@ -210,6 +244,7 @@ export type StateValue = {
   parcelamentos: Parcelamento[];
   checkins: Checkin[];
   limites: Limite[];
+  sonhos: Sonho[];
   status: StoreStatus;
   /** Data de hoje (fuso local). null até montar no navegador. */
   today: string | null;
@@ -256,5 +291,12 @@ export type ActionsValue = {
   removeCheckin: (id: string) => void;
   setLimite: (etiquetaId: string, valor: number) => void;
   removeLimite: (etiquetaId: string) => void;
+  addSonho: (input: SonhoInput) => void;
+  updateSonho: (id: string, changes: SonhoEdit) => void;
+  removeSonho: (id: string) => void;
+  toggleSonhoRealizado: (sonho: Sonho) => void;
+  toggleSonhoEtapa: (sonho: Sonho, etapaId: string) => void;
+  addSonhoEtapa: (sonho: Sonho, titulo: string) => void;
+  removeSonhoEtapa: (sonho: Sonho, etapaId: string) => void;
   refetch: () => Promise<boolean>;
 };

@@ -7,6 +7,7 @@ import {
   comparePlans,
   compareRecorrencias,
   compareRegistros,
+  compareSonhos,
   compareTasks,
   mergeById,
   sameCheckin,
@@ -17,6 +18,7 @@ import {
   samePlan,
   sameRecorrencia,
   sameRegistro,
+  sameSonho,
   sameTask,
 } from "./snapshot";
 import type { Action, State } from "./types";
@@ -38,6 +40,7 @@ export const initialState: State = {
   parcelamentos: [],
   checkins: [],
   limites: [],
+  sonhos: [],
   status: "loading",
   today: null,
 };
@@ -61,6 +64,7 @@ export function tasksReducer(state: State, action: Action): State {
           parcelamentos: action.parcelamentos,
           checkins: action.checkins,
           limites: action.limites,
+          sonhos: action.sonhos,
           status: "ready",
         };
     case "reset":
@@ -122,6 +126,13 @@ export function tasksReducer(state: State, action: Action): State {
         sameLimite,
         compareLimites,
       );
+      const sonhos = mergeById(
+        state.sonhos,
+        action.sonhos,
+        action.locked,
+        sameSonho,
+        compareSonhos,
+      );
       return state.status === "ready" &&
         tasks === state.tasks &&
         plans === state.plans &&
@@ -131,7 +142,8 @@ export function tasksReducer(state: State, action: Action): State {
         recorrencias === state.recorrencias &&
         parcelamentos === state.parcelamentos &&
         checkins === state.checkins &&
-        limites === state.limites
+        limites === state.limites &&
+        sonhos === state.sonhos
         ? state
         : {
           ...state,
@@ -144,6 +156,7 @@ export function tasksReducer(state: State, action: Action): State {
           parcelamentos,
           checkins,
           limites,
+          sonhos,
           status: "ready",
         };
     }
@@ -275,7 +288,7 @@ export function tasksReducer(state: State, action: Action): State {
       return { ...state, etiquetas };
     }
     case "removeEtiqueta": {
-      // Os itens, hábitos e recorrências ficam, só perdem a etiqueta (o banco zera etiqueta_id e remove o limite em cascata).
+      // Os itens, hábitos, recorrências, parcelamentos e sonhos ficam, só perdem a etiqueta (o banco zera etiqueta_id e remove o limite em cascata).
       const etiquetas = state.etiquetas.filter((item) => item.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.etiqueta_id === action.id ? { ...task, etiqueta_id: null } : task,
@@ -289,8 +302,11 @@ export function tasksReducer(state: State, action: Action): State {
       const parcelamentos = state.parcelamentos.map((parc) =>
         parc.etiqueta_id === action.id ? { ...parc, etiqueta_id: null } : parc,
       );
+      const sonhos = state.sonhos.map((sonho) =>
+        sonho.etiqueta_id === action.id ? { ...sonho, etiqueta_id: null } : sonho,
+      );
       const limites = state.limites.filter((lim) => lim.etiqueta_id !== action.id);
-      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, limites };
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, sonhos, limites };
     }
     case "restoreEtiqueta": {
       const etiquetas = [
@@ -317,6 +333,11 @@ export function tasksReducer(state: State, action: Action): State {
           ? { ...parc, etiqueta_id: action.etiqueta.id }
           : parc,
       );
+      const sonhos = state.sonhos.map((sonho) =>
+        action.sonhoIds.has(sonho.id) && sonho.etiqueta_id === null
+          ? { ...sonho, etiqueta_id: action.etiqueta.id }
+          : sonho,
+      );
       const restoredIds = new Set(action.restoredLimites.map((lim) => lim.id));
       const limites =
         action.restoredLimites.length === 0
@@ -327,7 +348,7 @@ export function tasksReducer(state: State, action: Action): State {
             ),
             ...action.restoredLimites,
           ].sort(compareLimites);
-      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, limites };
+      return { ...state, etiquetas, tasks, habitos, recorrencias, parcelamentos, sonhos, limites };
     }
     case "addHabito": {
       const habitos = [
@@ -586,6 +607,35 @@ export function tasksReducer(state: State, action: Action): State {
           (action.id === undefined || item.id !== action.id),
       );
       return limites.length === state.limites.length ? state : { ...state, limites };
+    }
+    case "addSonho": {
+      const sonhos = [
+        ...state.sonhos.filter((item) => item.id !== action.sonho.id),
+        action.sonho,
+      ].sort(compareSonhos);
+      return { ...state, sonhos };
+    }
+    case "updateSonho": {
+      const target = state.sonhos.find((item) => item.id === action.id);
+      if (!target) return state;
+      if (action.guard && !matches(target, action.guard)) return state;
+      const updated = { ...target, ...action.changes };
+      if (sameSonho(updated, target)) return state;
+      const sonhos = state.sonhos
+        .map((item) => (item === target ? updated : item))
+        .sort(compareSonhos);
+      return { ...state, sonhos };
+    }
+    case "removeSonho": {
+      const sonhos = state.sonhos.filter((item) => item.id !== action.id);
+      return sonhos.length === state.sonhos.length ? state : { ...state, sonhos };
+    }
+    case "restoreSonho": {
+      const sonhos = [
+        ...state.sonhos.filter((item) => item.id !== action.sonho.id),
+        action.sonho,
+      ].sort(compareSonhos);
+      return { ...state, sonhos };
     }
   }
 }

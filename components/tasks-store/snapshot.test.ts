@@ -13,6 +13,8 @@ import {
   isPlanLike,
   isRecorrenciaLike,
   isRegistroLike,
+  isSonhoEtapaLike,
+  isSonhoLike,
   isTaskLike,
   mergeById,
   readSnapshot,
@@ -29,6 +31,7 @@ import type {
   Plan,
   Recorrencia,
   RegistroHabito,
+  Sonho,
   Task,
 } from "@/lib/types";
 
@@ -187,6 +190,22 @@ function makeLimite(overrides: Partial<Limite> = {}): Limite {
   };
 }
 
+function makeSonho(overrides: Partial<Sonho> = {}): Sonho {
+  return {
+    id: "s1",
+    titulo: "Viagem ao Japão",
+    descricao: "Duas semanas em outubro",
+    valor_estimado: 15000,
+    prazo: "2027-10-01",
+    etiqueta_id: "e1",
+    etapas: [{ id: "et1", titulo: "Passaporte", feito: true }],
+    realizado: false,
+    realizado_em: null,
+    criado_em: "2026-04-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
 function makeSnapshot(): Snapshot {
   return {
     tasks: [makeTask()],
@@ -198,6 +217,7 @@ function makeSnapshot(): Snapshot {
     parcelamentos: [makeParcelamento()],
     checkins: [makeCheckin()],
     limites: [makeLimite()],
+    sonhos: [makeSonho()],
   };
 }
 
@@ -213,14 +233,14 @@ describe("tasks-store/snapshot — localStorage e versão", () => {
     vi.unstubAllGlobals();
   });
 
-  it("mantém SNAPSHOT_VERSION === 9 e faz round-trip completo via writeSnapshot/readSnapshot", () => {
-    expect(SNAPSHOT_VERSION).toBe(9);
+  it("mantém SNAPSHOT_VERSION === 10 e faz round-trip completo via writeSnapshot/readSnapshot", () => {
+    expect(SNAPSHOT_VERSION).toBe(10);
     const snap = makeSnapshot();
     writeSnapshot("user-1", snap);
 
     const raw = storage.getItem(SNAPSHOT_PREFIX + "user-1");
     expect(raw).not.toBeNull();
-    expect(JSON.parse(raw as string).v).toBe(9);
+    expect(JSON.parse(raw as string).v).toBe(10);
 
     expect(readSnapshot("user-1")).toEqual(snap);
   });
@@ -398,6 +418,21 @@ describe("tasks-store/snapshot — type guards", () => {
     expect(isCheckinLike(makeCheckin())).toBe(true);
     expect(isCheckinLike(makeCheckin({ observacao: null }))).toBe(true);
     expect(isLimiteLike(makeLimite())).toBe(true);
+    expect(isSonhoEtapaLike({ id: "et1", titulo: "Passo", feito: false })).toBe(true);
+    expect(isSonhoLike(makeSonho())).toBe(true);
+    expect(
+      isSonhoLike(
+        makeSonho({
+          descricao: null,
+          valor_estimado: null,
+          prazo: null,
+          etiqueta_id: null,
+          etapas: [],
+          realizado: true,
+          realizado_em: "2026-05-01",
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("rejeita objetos inválidos, nulos e primitivos nos type guards", () => {
@@ -411,6 +446,8 @@ describe("tasks-store/snapshot — type guards", () => {
       expect(isParcelamentoLike(invalid)).toBe(false);
       expect(isCheckinLike(invalid)).toBe(false);
       expect(isLimiteLike(invalid)).toBe(false);
+      expect(isSonhoEtapaLike(invalid)).toBe(false);
+      expect(isSonhoLike(invalid)).toBe(false);
     }
 
     expect(isTaskLike({ ...makeTask(), tipo: "invalido" })).toBe(false);
@@ -427,5 +464,9 @@ describe("tasks-store/snapshot — type guards", () => {
     expect(isCheckinLike({ ...makeCheckin(), saldo_informado: "850" })).toBe(false);
     expect(isCheckinLike({ ...makeCheckin(), observacao: 123 })).toBe(false);
     expect(isLimiteLike({ ...makeLimite(), valor_mensal: "500" })).toBe(false);
+    expect(isSonhoEtapaLike({ id: "", titulo: "Passo", feito: false })).toBe(false);
+    expect(isSonhoLike({ ...makeSonho(), valor_estimado: -10 })).toBe(false);
+    expect(isSonhoLike({ ...makeSonho(), realizado: false, realizado_em: "2026-04-10" })).toBe(false);
+    expect(isSonhoLike({ ...makeSonho(), etapas: [{ id: "1", titulo: 123, feito: false }] })).toBe(false);
   });
 });

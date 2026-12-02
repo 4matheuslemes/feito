@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Schema de referência do Supabase (schema `public`) — Projeto Feito
--- Extraído da estrutura ativa em produção (11 tabelas ativas; tabelas
+-- Extraído da estrutura ativa em produção (12 tabelas ativas; tabelas
 -- `*_bkp_*` e `*_backup_*` foram intencionalmente ignoradas).
 --
 -- Schema, constraints, índices, RLS e RPC refletem fielmente a produção.
@@ -171,6 +171,27 @@ CREATE TABLE public.limites (
   CONSTRAINT limites_valor_mensal_check CHECK (valor_mensal > (0)::numeric)
 );
 
+CREATE TABLE public.sonhos (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid(),
+  titulo text NOT NULL,
+  descricao text,
+  valor_estimado numeric,
+  prazo date,
+  etiqueta_id uuid,
+  etapas jsonb NOT NULL DEFAULT '[]'::jsonb,
+  realizado boolean NOT NULL DEFAULT false,
+  realizado_em date,
+  criado_em timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT sonhos_pkey PRIMARY KEY (id),
+  CONSTRAINT sonhos_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  CONSTRAINT sonhos_etiqueta_id_fkey FOREIGN KEY (etiqueta_id) REFERENCES public.etiquetas(id) ON DELETE SET NULL,
+  CONSTRAINT sonhos_titulo_check CHECK (btrim(titulo) <> ''::text),
+  CONSTRAINT sonhos_valor_estimado_check CHECK (valor_estimado IS NULL OR valor_estimado >= (0)::numeric),
+  CONSTRAINT sonhos_etapas_check CHECK (jsonb_typeof(etapas) = 'array'::text),
+  CONSTRAINT sonhos_realizado_em_check CHECK (realizado OR realizado_em IS NULL)
+);
+
 CREATE TABLE public.push_subscriptions (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT auth.uid(),
@@ -202,6 +223,8 @@ CREATE UNIQUE INDEX tarefas_recorrencia_data_uidx ON public.tarefas USING btree 
 CREATE INDEX tarefas_plano_idx ON public.tarefas USING btree (plano_id);
 CREATE INDEX tarefas_user_data_idx ON public.tarefas USING btree (user_id, data);
 CREATE INDEX tarefas_etiqueta_idx ON public.tarefas USING btree (etiqueta_id);
+CREATE INDEX sonhos_user_realizado_idx ON public.sonhos USING btree (user_id, realizado);
+CREATE INDEX sonhos_etiqueta_idx ON public.sonhos USING btree (etiqueta_id);
 
 -- ----------------------------------------------------------------------------
 -- 3. Row Level Security (RLS) e Policies
@@ -216,6 +239,7 @@ ALTER TABLE public.parcelamentos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tarefas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.checkins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.limites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sonhos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lembretes_log ENABLE ROW LEVEL SECURITY;
 
@@ -281,6 +305,12 @@ CREATE POLICY limites_select_own ON public.limites FOR SELECT USING (auth.uid() 
 CREATE POLICY limites_insert_own ON public.limites FOR INSERT WITH CHECK (auth.uid() = user_id);
 CREATE POLICY limites_update_own ON public.limites FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 CREATE POLICY limites_delete_own ON public.limites FOR DELETE USING (auth.uid() = user_id);
+
+-- sonhos
+CREATE POLICY sonhos_select_own ON public.sonhos FOR SELECT USING (auth.uid() = user_id);
+CREATE POLICY sonhos_insert_own ON public.sonhos FOR INSERT WITH CHECK (auth.uid() = user_id);
+CREATE POLICY sonhos_update_own ON public.sonhos FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY sonhos_delete_own ON public.sonhos FOR DELETE USING (auth.uid() = user_id);
 
 -- push_subscriptions
 CREATE POLICY push_select_own ON public.push_subscriptions FOR SELECT USING (auth.uid() = user_id);

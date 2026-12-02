@@ -244,6 +244,13 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Busca na Agenda (`components/agenda-view.tsx`):** Botão `"Buscar"` (lupa 48px) abre o campo `"Buscar itens"` com foco automático, botões limpar e fechar, busca sem diferenciar maiúsculas ou acentos (`normalize("NFD")`) combinada aos filtros, abertura automática de meses e semanas com resultados, contagem `"N resultados"`/`"Nenhum resultado"` e restauração do estado anterior de meses e semanas ao limpar ou fechar.
 - **Exportar dados (`lib/export.ts`, `components/export-sheet.tsx`, `components/app-header.tsx`):** Item `"Exportar dados"` nos Ajustes abre folha com `"Exportar tudo (JSON)"` (`feito-AAAA-MM-DD.json`, versão 1, indentação 2) e `"Exportar itens (CSV)"` (`feito-AAAA-MM-DD.csv`, BOM UTF-8, `;`, aspas duplas com escape, decimais com vírgula, ordenado por data), entregues via `navigator.share` no iOS ou download por `Blob` com aviso `"Arquivo gerado"`.
 
+## 23. Sonhos
+
+- **Domínio e store (`lib/sonhos.ts`, `components/tasks-store/actions-sonhos.ts`):** Cada sonho (`public.sonhos`) tem título obrigatório e campos opcionais de nota/descrição, valor estimado, prazo (`YYYY-MM-DD`), etiqueta e lista de passos checáveis em `jsonb` (`{ id, titulo, feito }`). A ordenação coloca sonhos em andamento primeiro (com prazo mais próximo primeiro, depois sem prazo por `criado_em` decrescente) e realizados por `realizado_em` decrescente. Concluir todos os passos não marca o sonho como realizado automaticamente.
+- **Tela `/sonhos` (`components/sonhos-view.tsx`):** Cabeçalho `"Sonhos"` em `headline-medium` com botão preenchido `"Novo sonho"`, cartão superior enxuto com contagem de em andamento, realizados e soma de valor estimado dos em andamento (`<Money/>`), lista de cartões em andamento (`surface-container-low`, canto de 16px) com seleção circular direta, chip `.tag-<cor>`, prazo, `<Money/>` e barra linear de 4px com contagem de passos (`"X de Y passos"`), além de seção recolhível `"Realizados"`.
+- **Folhas (`components/sonho-sheet.tsx`, `components/sonho-detail-sheet.tsx`):** Renderizadas via portal com bloqueio de rolagem e fechamento por `Escape`. `SonhoSheet` cria/edita título, nota, valor estimado, prazo, etiqueta e passos. `SonhoDetailSheet` exibe os metadados, permite marcar/adicionar/remover passos inline, destaca `"Marcar como realizado"` quando todos os passos estão concluídos (ou `"Reabrir sonho"` quando realizado), e oferece `"Editar"` e `"Excluir"` (com diálogo de confirmação).
+- **Acesso:** Item `"Sonhos"` no menu de Ajustes (`components/app-header.tsx`) com `StarIcon` inline e cartão-atalho compacto `min-h-14` na Home (`components/home-view.tsx`) levando a `/sonhos`.
+
 
 
 

@@ -126,6 +126,27 @@ export type Limite = {
   criado_em?: string;
 };
 
+/** Etapa checável opcional dentro de um sonho (armazenada em jsonb). */
+export type SonhoEtapa = {
+  id: string;
+  titulo: string;
+  feito: boolean;
+};
+
+/** Linha da tabela public.sonhos. */
+export type Sonho = {
+  id: string;
+  titulo: string;
+  descricao: string | null;
+  valor_estimado: number | null;
+  prazo: string | null;
+  etiqueta_id: string | null;
+  etapas: SonhoEtapa[];
+  realizado: boolean;
+  realizado_em: string | null;
+  criado_em: string;
+};
+
 /** Item já validado e normalizado, devolvido por /api/interpretar. */
 export type InterpretedItem =
   | {

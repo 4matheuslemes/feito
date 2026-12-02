@@ -9,6 +9,7 @@ import type {
   Parcelamento,
   Plan,
   Recorrencia,
+  Sonho,
   Task,
 } from "@/lib/types";
 
@@ -126,6 +127,22 @@ function makeLimite(overrides: Partial<Limite> = {}): Limite {
     etiqueta_id: "e1",
     valor_mensal: 800,
     criado_em: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeSonho(overrides: Partial<Sonho> = {}): Sonho {
+  return {
+    id: "s1",
+    titulo: "Casa própria",
+    descricao: null,
+    valor_estimado: 50000,
+    prazo: "2028-01-01",
+    etiqueta_id: null,
+    etapas: [],
+    realizado: false,
+    realizado_em: null,
+    criado_em: "2026-04-01T10:00:00Z",
     ...overrides,
   };
 }
@@ -352,6 +369,7 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
       parcelamentos: [],
       checkins: [],
       limites: [],
+      sonhos: [],
     });
     expect(hydrated.status).toBe("ready");
     expect(hydrated.tasks).toHaveLength(1);
@@ -368,6 +386,7 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
       parcelamentos: [],
       checkins: [],
       limites: [],
+      sonhos: [],
     });
     expect(ignoredHydrate).toBe(hydrated);
 
@@ -396,12 +415,13 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
       parcelamentos: [],
       checkins: [],
       limites: [],
+      sonhos: [],
       locked: new Set(),
     });
     expect(merged).toBe(state);
   });
 
-  it("removeEtiqueta limpa vínculos e limites, e restoreEtiqueta restaura no rollback", () => {
+  it("removeEtiqueta limpa vínculos e limites (incluindo sonhos), e restoreEtiqueta restaura no rollback", () => {
     const etiqueta = makeEtiqueta({ id: "e1" });
     const limite = makeLimite({ id: "lim1", etiqueta_id: "e1" });
     const state = makeState({
@@ -410,6 +430,10 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
       habitos: [makeHabito({ id: "h1", etiqueta_id: "e1" })],
       recorrencias: [makeRecorrencia({ id: "r1", etiqueta_id: "e1" })],
       parcelamentos: [makeParcelamento({ id: "pc1", etiqueta_id: "e1" })],
+      sonhos: [
+        makeSonho({ id: "s1", etiqueta_id: "e1" }),
+        makeSonho({ id: "s2", etiqueta_id: "e2" }),
+      ],
       limites: [limite],
     });
 
@@ -419,6 +443,8 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
     expect(removed.habitos[0].etiqueta_id).toBeNull();
     expect(removed.recorrencias[0].etiqueta_id).toBeNull();
     expect(removed.parcelamentos[0].etiqueta_id).toBeNull();
+    expect(removed.sonhos.find((s) => s.id === "s1")?.etiqueta_id).toBeNull();
+    expect(removed.sonhos.find((s) => s.id === "s2")?.etiqueta_id).toBe("e2");
     expect(removed.limites).toEqual([]);
 
     const restored = tasksReducer(removed, {
@@ -428,6 +454,7 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
       habitoIds: new Set(["h1"]),
       recorrenciaIds: new Set(["r1"]),
       parcelamentoIds: new Set(["pc1"]),
+      sonhoIds: new Set(["s1"]),
       restoredLimites: [limite],
     });
     expect(restored.etiquetas).toEqual([etiqueta]);
@@ -435,6 +462,40 @@ describe("tasks-store/reducer — ciclo de vida, merge e removeEtiqueta/restoreE
     expect(restored.habitos[0].etiqueta_id).toBe("e1");
     expect(restored.recorrencias[0].etiqueta_id).toBe("e1");
     expect(restored.parcelamentos[0].etiqueta_id).toBe("e1");
+    expect(restored.sonhos.find((s) => s.id === "s1")?.etiqueta_id).toBe("e1");
+    expect(restored.sonhos.find((s) => s.id === "s2")?.etiqueta_id).toBe("e2");
     expect(restored.limites).toEqual([limite]);
+  });
+
+  it("addSonho, updateSonho (com guard), removeSonho e restoreSonho funcionam e mantêm ordenação", () => {
+    const s1 = makeSonho({ id: "s1", titulo: "B", prazo: "2026-12-01" });
+    const s2 = makeSonho({ id: "s2", titulo: "A", prazo: "2026-06-01" });
+
+    let state = tasksReducer(makeState(), { type: "addSonho", sonho: s1 });
+    state = tasksReducer(state, { type: "addSonho", sonho: s2 });
+    expect(state.sonhos.map((s) => s.id)).toEqual(["s2", "s1"]);
+
+    // Marca s2 como realizado: vai para o final
+    const done = tasksReducer(state, {
+      type: "updateSonho",
+      id: "s2",
+      changes: { realizado: true, realizado_em: "2026-04-10" },
+    });
+    expect(done.sonhos.map((s) => s.id)).toEqual(["s1", "s2"]);
+
+    // Guard que não bate não altera o estado
+    const ignored = tasksReducer(done, {
+      type: "updateSonho",
+      id: "s2",
+      changes: { realizado: false, realizado_em: null },
+      guard: { realizado: false },
+    });
+    expect(ignored).toBe(done);
+
+    // Remove e restaura
+    const removed = tasksReducer(done, { type: "removeSonho", id: "s1" });
+    expect(removed.sonhos.map((s) => s.id)).toEqual(["s2"]);
+    const restored = tasksReducer(removed, { type: "restoreSonho", sonho: s1 });
+    expect(restored.sonhos.map((s) => s.id)).toEqual(["s1", "s2"]);
   });
 });

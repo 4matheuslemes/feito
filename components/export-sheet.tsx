@@ -28,6 +28,7 @@ export function ExportSheet({ onClose }: ExportSheetProps) {
     parcelamentos,
     checkins,
     limites,
+    sonhos,
     today,
   } = useTasksState();
   const { toast, showToast } = useToast();
@@ -62,6 +63,7 @@ export function ExportSheet({ onClose }: ExportSheetProps) {
         parcelamentos,
         checkins,
         limites,
+        sonhos,
       });
       const result = await deliverExportFile(
         content,

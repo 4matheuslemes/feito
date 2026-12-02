@@ -18,6 +18,8 @@ export const PARCELAMENTO_COLUMNS =
 export const CHECKIN_COLUMNS =
   "id, plano_id, semana_inicio, saldo_informado, saldo_projetado, saldo_realizado, observacao, criado_em";
 export const LIMITE_COLUMNS = "id, etiqueta_id, valor_mensal, criado_em";
+export const SONHO_COLUMNS =
+  "id, titulo, descricao, valor_estimado, prazo, etiqueta_id, etapas, realizado, realizado_em, criado_em";
 export const PARCELA_BATCH_SIZE = 200;
 
 export type RefBox<T> = {

@@ -20,6 +20,7 @@ import { createLimiteActions } from "./tasks-store/actions-limites";
 import { createParcelamentoActions } from "./tasks-store/actions-parcelamentos";
 import { createPlanActions } from "./tasks-store/actions-plans";
 import { createRecorrenciaActions } from "./tasks-store/actions-recorrencias";
+import { createSonhoActions } from "./tasks-store/actions-sonhos";
 import { createTaskActions } from "./tasks-store/actions-tasks";
 import { initialState, tasksReducer } from "./tasks-store/reducer";
 import { createStoreRuntime } from "./tasks-store/runtime";
@@ -38,6 +39,8 @@ export type {
   PlanInput,
   RecorrenciaEdit,
   RecorrenciaInput,
+  SonhoEdit,
+  SonhoInput,
   StoreStatus,
   TaskEdit,
   TaskInput,
@@ -94,6 +97,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       ...createParcelamentoActions(storeRuntime),
       ...createCheckinActions(storeRuntime),
       ...createLimiteActions(storeRuntime),
+      ...createSonhoActions(storeRuntime),
       refetch: syncController.refetch,
     };
 
@@ -182,6 +186,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       parcelamentos: state.parcelamentos,
       checkins: state.checkins,
       limites: state.limites,
+      sonhos: state.sonhos,
       status: state.status,
       today: state.today,
       correctingTaskId,
@@ -196,6 +201,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       state.parcelamentos,
       state.checkins,
       state.limites,
+      state.sonhos,
       state.status,
       state.today,
       correctingTaskId,

@@ -111,6 +111,11 @@ export function formatShortBR(iso: string): string {
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 }
 
+/** Ex.: "09/11/2026". */
+export function formatFullBR(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
 const MONTH_SHORT = [
   "Jan",
   "Fev",

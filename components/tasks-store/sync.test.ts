@@ -57,7 +57,7 @@ describe("createSyncController", () => {
     vi.useRealTimers();
   });
 
-  it("revalidates all 9 tables in parallel, protects pending IDs, and deduplicates in-flight calls", async () => {
+  it("revalidates all 10 tables in parallel, protects pending IDs, and deduplicates in-flight calls", async () => {
     vi.useFakeTimers();
     const tableCalls: string[] = [];
 
@@ -146,7 +146,8 @@ describe("createSyncController", () => {
 
     const ok = await p1;
     expect(ok).toBe(true);
-    expect(tableCalls).toHaveLength(9);
+    expect(tableCalls).toHaveLength(10);
+    expect(tableCalls).toContain("sonhos");
 
     const lockedTask = getState().tasks.find((t) => t.id === "t-locked");
     const freshTask = getState().tasks.find((t) => t.id === "t-fresh");

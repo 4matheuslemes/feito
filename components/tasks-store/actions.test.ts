@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import type { ToastOptions } from "@/components/toast";
-import type { Parcelamento, Recorrencia, Task } from "@/lib/types";
+import type { Parcelamento, Recorrencia, Sonho, Task } from "@/lib/types";
 import { createHabitoActions } from "./actions-habitos";
 import { createLimiteActions } from "./actions-limites";
 import { createParcelamentoActions } from "./actions-parcelamentos";
 import { createRecorrenciaActions } from "./actions-recorrencias";
+import { createSonhoActions } from "./actions-sonhos";
 import { createTaskActions } from "./actions-tasks";
 import { initialState, tasksReducer } from "./reducer";
 import { createStoreRuntime } from "./runtime";
@@ -527,6 +528,143 @@ describe("createLimiteActions", () => {
     expect(getState().limites).toHaveLength(0);
     expect(toasts[0]?.text).toBe(
       "Não foi possível salvar o limite. A alteração foi desfeita.",
+    );
+  });
+});
+
+describe("createSonhoActions", () => {
+  function makeSonho(overrides: Partial<Sonho> = {}): Sonho {
+    return {
+      id: "sonho-1",
+      titulo: "Aprender piano",
+      descricao: null,
+      valor_estimado: 2500,
+      prazo: "2026-12-01",
+      etiqueta_id: null,
+      etapas: [
+        { id: "et-1", titulo: "Comprar teclado", feito: false },
+        { id: "et-2", titulo: "Escolher professor", feito: false },
+      ],
+      realizado: false,
+      realizado_em: null,
+      criado_em: "2026-04-01T10:00:00Z",
+      ...overrides,
+    };
+  }
+
+  it("toggleSonhoRealizado marca com data de hoje, reabre zerando realizado_em e faz rollback em erro", async () => {
+    const updates: Array<Record<string, unknown>> = [];
+    let shouldFail = false;
+
+    const supabase = {
+      from: (table: string) => {
+        expect(table).toBe("sonhos");
+        return {
+          update: (payload: Record<string, unknown>) => {
+            updates.push(payload);
+            return {
+              eq: () => ({
+                select: async () =>
+                  shouldFail
+                    ? { data: null, error: { message: "err" } }
+                    : { data: [{ id: "sonho-1" }], error: null },
+              }),
+            };
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    const sonho = makeSonho();
+    const { runtime, toasts, getState } = makeHarness(supabase, {
+      sonhos: [sonho],
+    });
+    const actions = createSonhoActions(runtime);
+
+    // Marca como realizado (sucesso)
+    actions.toggleSonhoRealizado(sonho);
+    expect(getState().sonhos[0]).toMatchObject({
+      realizado: true,
+      realizado_em: "2026-04-10",
+    });
+
+    await flushMicrotasks();
+    expect(updates[0]).toEqual({ realizado: true, realizado_em: "2026-04-10" });
+    expect(toasts).toHaveLength(0);
+
+    // Reabre (sucesso)
+    actions.toggleSonhoRealizado(getState().sonhos[0]!);
+    expect(getState().sonhos[0]).toMatchObject({
+      realizado: false,
+      realizado_em: null,
+    });
+    await flushMicrotasks();
+    expect(updates[1]).toEqual({ realizado: false, realizado_em: null });
+
+    // Falha ao marcar -> rollback e toast
+    shouldFail = true;
+    actions.toggleSonhoRealizado(getState().sonhos[0]!);
+    expect(getState().sonhos[0]?.realizado).toBe(true);
+
+    await flushMicrotasks();
+    expect(getState().sonhos[0]).toMatchObject({
+      realizado: false,
+      realizado_em: null,
+    });
+    expect(toasts[0]?.text).toBe(
+      "Não foi possível atualizar o sonho. A alteração foi desfeita.",
+    );
+  });
+
+  it("toggleSonhoEtapa alterna apenas a etapa sem marcar o sonho como realizado e faz rollback em erro", async () => {
+    let shouldFail = false;
+    const payloads: Array<Record<string, unknown>> = [];
+
+    const supabase = {
+      from: () => ({
+        update: (payload: Record<string, unknown>) => {
+          payloads.push(payload);
+          return {
+            eq: () => ({
+              select: async () =>
+                shouldFail
+                  ? { data: null, error: { message: "err" } }
+                  : { data: [{ id: "sonho-1" }], error: null },
+            }),
+          };
+        },
+      }),
+    } as unknown as SupabaseClient;
+
+    const sonho = makeSonho({
+      etapas: [{ id: "et-1", titulo: "Único passo", feito: false }],
+    });
+    const { runtime, toasts, getState } = makeHarness(supabase, {
+      sonhos: [sonho],
+    });
+    const actions = createSonhoActions(runtime);
+
+    // Completa a última etapa: sonho continua não realizado
+    actions.toggleSonhoEtapa(sonho, "et-1");
+    expect(getState().sonhos[0]?.etapas[0]?.feito).toBe(true);
+    expect(getState().sonhos[0]?.realizado).toBe(false);
+    expect(getState().sonhos[0]?.realizado_em).toBeNull();
+
+    await flushMicrotasks();
+    expect(payloads[0]).toEqual({
+      etapas: [{ id: "et-1", titulo: "Único passo", feito: true }],
+    });
+    expect(toasts).toHaveLength(0);
+
+    // Erro ao desmarcar -> rollback
+    shouldFail = true;
+    actions.toggleSonhoEtapa(getState().sonhos[0]!, "et-1");
+    expect(getState().sonhos[0]?.etapas[0]?.feito).toBe(false);
+
+    await flushMicrotasks();
+    expect(getState().sonhos[0]?.etapas[0]?.feito).toBe(true);
+    expect(toasts[0]?.text).toBe(
+      "Não foi possível atualizar o passo. A alteração foi desfeita.",
     );
   });
 });

@@ -6,6 +6,7 @@ import { mapHabitoRow, mapRegistroHabitoRow } from "@/lib/habits";
 import { mapParcelamentoRow } from "@/lib/installments";
 import { mapEtiquetaRow, mapPlanRow, mapTaskRow } from "@/lib/plans";
 import { horizonte, mapRecorrenciaRow, ocorrenciasMensais } from "@/lib/recurrence";
+import { mapSonhoRow } from "@/lib/sonhos";
 import type {
   Checkin,
   Etiqueta,
@@ -15,6 +16,7 @@ import type {
   Plan,
   Recorrencia,
   RegistroHabito,
+  Sonho,
   Task,
 } from "@/lib/types";
 import {
@@ -26,6 +28,7 @@ import {
   PLAN_COLUMNS,
   RECORRENCIA_COLUMNS,
   REGISTRO_COLUMNS,
+  SONHO_COLUMNS,
   TASK_COLUMNS,
   fetchAllPaginated,
   type StoreRuntime,
@@ -151,6 +154,18 @@ async function fetchAllLimites(
     .order("etiqueta_id", { ascending: true });
   if (error || !data) return null;
   return (data as Record<string, unknown>[]).map(mapLimiteRow);
+}
+
+/** Consulta única com todos os sonhos do usuário. */
+async function fetchAllSonhos(
+  supabase: SupabaseClient,
+): Promise<Sonho[] | null> {
+  const { data, error } = await supabase
+    .from("sonhos")
+    .select(SONHO_COLUMNS)
+    .order("criado_em", { ascending: false });
+  if (error || !data) return null;
+  return (data as Record<string, unknown>[]).map(mapSonhoRow);
 }
 
 export type SyncController = {
@@ -307,6 +322,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
       let parcelamentos: Parcelamento[] | null = null;
       let checkins: Checkin[] | null = null;
       let limites: Limite[] | null = null;
+      let sonhos: Sonho[] | null = null;
       try {
         const supabase = runtime.getSupabase();
         [
@@ -319,6 +335,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
           parcelamentos,
           checkins,
           limites,
+          sonhos,
         ] = await Promise.all([
           fetchAllTasks(supabase),
           fetchAllPlans(supabase),
@@ -329,6 +346,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
           fetchAllParcelamentos(supabase),
           fetchAllCheckins(supabase),
           fetchAllLimites(supabase),
+          fetchAllSonhos(supabase),
         ]);
       } catch {
         tasks = null;
@@ -340,6 +358,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
         parcelamentos = null;
         checkins = null;
         limites = null;
+        sonhos = null;
       }
       // O usuário mudou (ou saiu) durante a busca: descarta o resultado.
       if (runtime.getUserIdSync() !== forUser) return false;
@@ -352,7 +371,8 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
         !recorrencias ||
         !parcelamentos ||
         !checkins ||
-        !limites
+        !limites ||
+        !sonhos
       ) {
         runtime.dispatch({ type: "failed" });
         return false;
@@ -375,6 +395,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
         parcelamentos,
         checkins,
         limites,
+        sonhos,
         locked,
       });
       setTimeout(() => {
@@ -431,6 +452,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
       parcelamentos: snapshot.parcelamentos,
       checkins: snapshot.checkins,
       limites: snapshot.limites,
+      sonhos: snapshot.sonhos,
     });
   };
 
@@ -458,6 +480,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
           parcelamentos: snapshot.parcelamentos,
           checkins: snapshot.checkins,
           limites: snapshot.limites,
+          sonhos: snapshot.sonhos,
         });
       }
     }
@@ -485,6 +508,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
       parcelamentos,
       checkins,
       limites,
+      sonhos,
       status,
     } = current;
     const last = runtime.getLastWritten();
@@ -499,7 +523,8 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
       last.recorrencias === recorrencias &&
       last.parcelamentos === parcelamentos &&
       last.checkins === checkins &&
-      last.limites === limites
+      last.limites === limites &&
+      last.sonhos === sonhos
     ) {
       return;
     }
@@ -513,6 +538,7 @@ export function createSyncController(runtime: StoreRuntime): SyncController {
       parcelamentos,
       checkins,
       limites,
+      sonhos,
     };
     runtime.setLastWritten(nextSnapshot);
     writeSnapshot(id, nextSnapshot);

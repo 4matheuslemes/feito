@@ -96,6 +96,9 @@ export function createEtiquetaActions(runtime: StoreRuntime): EtiquetaActions {
     const parcelamentoIds = state.parcelamentos
       .filter((parc) => parc.etiqueta_id === id)
       .map((parc) => parc.id);
+    const sonhoIds = state.sonhos
+      .filter((sonho) => sonho.etiqueta_id === id)
+      .map((sonho) => sonho.id);
     const removedLimites = state.limites.filter(
       (lim) => lim.etiqueta_id === id,
     );
@@ -106,6 +109,7 @@ export function createEtiquetaActions(runtime: StoreRuntime): EtiquetaActions {
       ...habitoIds,
       ...recorrenciaIds,
       ...parcelamentoIds,
+      ...sonhoIds,
       ...limiteIds,
     ];
 
@@ -133,6 +137,7 @@ export function createEtiquetaActions(runtime: StoreRuntime): EtiquetaActions {
           habitoIds: new Set(habitoIds),
           recorrenciaIds: new Set(recorrenciaIds),
           parcelamentoIds: new Set(parcelamentoIds),
+          sonhoIds: new Set(sonhoIds),
           restoredLimites: removedLimites,
         });
         runtime.showToast(ETIQUETA_DELETE_ERROR);

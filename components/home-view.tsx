@@ -5,7 +5,11 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { CheckinHomeCard } from "@/components/checkin-home-card";
 import { HabitsHomeCard } from "@/components/habits-home-card";
-import { ExpandMoreIcon } from "@/components/icons";
+import {
+  ChevronRightIcon,
+  ExpandMoreIcon,
+  StarIcon,
+} from "@/components/icons";
 import { Money } from "@/components/privacy-provider";
 import { TaskItem } from "@/components/task-item";
 import { TaskListSkeleton } from "@/components/task-list-skeleton";
@@ -21,6 +25,7 @@ import {
   sortPlansForDisplay,
   summarizeTasks,
 } from "@/lib/plans";
+import { resumoSonhos } from "@/lib/sonhos";
 import type { Task } from "@/lib/types";
 
 const WEEK_DAYS = 7;
@@ -83,6 +88,7 @@ export function HomeView() {
   const {
     tasks,
     plans,
+    sonhos,
     status,
     today,
     toggle,
@@ -90,6 +96,8 @@ export function HomeView() {
     postponeTasksToToday,
     refetch,
   } = useTasks();
+
+  const sonhosResumo = useMemo(() => resumoSonhos(sonhos), [sonhos]);
 
   const [openUpcomingDays, setOpenUpcomingDays] = useState<
     Record<string, boolean>
@@ -565,6 +573,32 @@ export function HomeView() {
           </div>
         </section>
       )}
+
+      {/* 8) Atalho compacto para Sonhos */}
+      <Link
+        href="/sonhos"
+        className="state-layer flex min-h-14 items-center justify-between gap-3 rounded-lg bg-surface-container-low px-4 py-3 text-on-surface"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <StarIcon size={24} className="shrink-0 text-primary" />
+          <div className="min-w-0">
+            <span className="type-title-small block text-on-surface">
+              Sonhos
+            </span>
+            <span className="type-body-small block text-on-surface-variant tabular-nums">
+              {sonhosResumo.emAndamento > 0
+                ? `${sonhosResumo.emAndamento} em andamento`
+                : sonhosResumo.realizados > 0
+                  ? `${sonhosResumo.realizados} ${sonhosResumo.realizados === 1 ? "realizado" : "realizados"}`
+                  : "Registrar primeiro sonho"}
+            </span>
+          </div>
+        </div>
+        <ChevronRightIcon
+          size={24}
+          className="shrink-0 text-on-surface-variant"
+        />
+      </Link>
 
       {/* Diálogo de confirmação para "Adiar para hoje" */}
       {confirmMoveOverdue &&

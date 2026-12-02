@@ -14,6 +14,7 @@ import {
   LabelIcon,
   LogoutIcon,
   SettingsIcon,
+  StarIcon,
   TaskAltIcon,
   VisibilityIcon,
   VisibilityOffIcon,
@@ -233,6 +234,15 @@ export function AppHeader() {
               >
                 <LabelIcon size={24} className="text-on-surface-variant" />
                 <span className="type-body-large">Etiquetas</span>
+              </Link>
+
+              <Link
+                href="/sonhos"
+                onClick={() => setOpen(false)}
+                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
+              >
+                <StarIcon size={24} className="text-on-surface-variant" />
+                <span className="type-body-large">Sonhos</span>
               </Link>
 
               <button

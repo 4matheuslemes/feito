@@ -10,6 +10,7 @@ import type {
   Plan,
   Recorrencia,
   RegistroHabito,
+  Sonho,
   Task,
 } from "./types";
 
@@ -23,6 +24,7 @@ export type ExportStoreData = {
   parcelamentos: readonly Parcelamento[];
   checkins: readonly Checkin[];
   limites: readonly Limite[];
+  sonhos: readonly Sonho[];
 };
 
 export type ExportJsonPayload = {
@@ -37,6 +39,7 @@ export type ExportJsonPayload = {
   parcelamentos: readonly Parcelamento[];
   checkins: readonly Checkin[];
   limites: readonly Limite[];
+  sonhos: readonly Sonho[];
 };
 
 /** Gera o JSON completo do store (versão 1, indentação de 2 espaços). */
@@ -56,6 +59,7 @@ export function buildExportJson(
     parcelamentos: data.parcelamentos,
     checkins: data.checkins,
     limites: data.limites,
+    sonhos: data.sonhos,
   };
   return JSON.stringify(payload, null, 2);
 }
