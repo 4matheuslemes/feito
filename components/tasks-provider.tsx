@@ -410,6 +410,7 @@ type Action =
     taskIds: ReadonlySet<string>;
     recorrenciaIds: ReadonlySet<string>;
     parcelamentoIds: ReadonlySet<string>;
+    restoredCheckins: Checkin[];
   }
   | { type: "addEtiqueta"; etiqueta: Etiqueta }
   | { type: "updateEtiqueta"; id: string; changes: Partial<Etiqueta>; guard?: Partial<Etiqueta> }
@@ -688,7 +689,7 @@ function reducer(state: State, action: Action): State {
       return { ...state, plans };
     }
     case "removePlan": {
-      // Os itens e recorrências ficam, só perdem o vínculo (o banco faz o mesmo).
+      // Os itens e recorrências ficam, só perdem o vínculo (o banco faz o mesmo e remove check-ins em cascata).
       const plans = state.plans.filter((plan) => plan.id !== action.id);
       const tasks = state.tasks.map((task) =>
         task.plano_id === action.id ? { ...task, plano_id: null } : task,
@@ -699,7 +700,10 @@ function reducer(state: State, action: Action): State {
       const parcelamentos = state.parcelamentos.map((parc) =>
         parc.plano_id === action.id ? { ...parc, plano_id: null } : parc,
       );
-      return { ...state, plans, tasks, recorrencias, parcelamentos };
+      const checkins = state.checkins.filter(
+        (checkin) => checkin.plano_id !== action.id,
+      );
+      return { ...state, plans, tasks, recorrencias, parcelamentos, checkins };
     }
     case "restorePlan": {
       const plans = [
@@ -721,7 +725,19 @@ function reducer(state: State, action: Action): State {
           ? { ...parc, plano_id: action.plan.id }
           : parc,
       );
-      return { ...state, plans, tasks, recorrencias, parcelamentos };
+      const restoredCheckinIds = new Set(
+        action.restoredCheckins.map((checkin) => checkin.id),
+      );
+      const checkins =
+        action.restoredCheckins.length === 0
+          ? state.checkins
+          : [
+            ...state.checkins.filter(
+              (checkin) => !restoredCheckinIds.has(checkin.id),
+            ),
+            ...action.restoredCheckins,
+          ].sort(compareCheckins);
+      return { ...state, plans, tasks, recorrencias, parcelamentos, checkins };
     }
     case "addEtiqueta": {
       const etiquetas = [
@@ -2558,8 +2574,19 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
       const parcelamentoIds = stateRef.current.parcelamentos
         .filter((parc) => parc.plano_id === id)
         .map((parc) => parc.id);
+      const removedCheckins = stateRef.current.checkins.filter(
+        (checkin) => checkin.plano_id === id,
+      );
+      const checkinIds = removedCheckins.map((checkin) => checkin.id);
+      const allIds = [
+        id,
+        ...taskIds,
+        ...recorrenciaIds,
+        ...parcelamentoIds,
+        ...checkinIds,
+      ];
 
-      beginMutation([id, ...taskIds, ...recorrenciaIds, ...parcelamentoIds]);
+      beginMutation(allIds);
       dispatch({ type: "removePlan", id });
 
       void (async () => {
@@ -2570,7 +2597,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
         } catch {
           ok = false;
         }
-        endMutation([id, ...taskIds, ...recorrenciaIds, ...parcelamentoIds]);
+        endMutation(allIds);
         if (!ok) {
           dispatch({
             type: "restorePlan",
@@ -2578,6 +2605,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             taskIds: new Set(taskIds),
             recorrenciaIds: new Set(recorrenciaIds),
             parcelamentoIds: new Set(parcelamentoIds),
+            restoredCheckins: removedCheckins,
           });
           showToast(PLAN_DELETE_ERROR);
         }
@@ -2812,6 +2840,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
       void (async () => {
         let ok = false;
+        let partialWrite = false;
         try {
           const supabase = createClient();
           const { error: regError } = await supabase
@@ -2819,6 +2848,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             .delete()
             .eq("habito_id", id);
           if (!regError) {
+            partialWrite = true;
             const { error } = await supabase
               .from("habitos")
               .delete()
@@ -2836,10 +2866,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             registros: removedRegistros,
           });
           showToast(HABITO_DELETE_ERROR);
+          if (partialWrite) {
+            // Registros já podem ter sido removidos no banco: sincroniza com o servidor.
+            void revalidate();
+          }
         }
       })();
     },
-    [beginMutation, endMutation, showToast],
+    [beginMutation, endMutation, revalidate, showToast],
   );
 
   const toggleRegistro = useCallback(
@@ -3033,6 +3067,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
         enqueue(id, async () => {
           let ok = false;
+          let partialWrite = false;
           try {
             const supabase = createClient();
             const { error: delError } = await supabase
@@ -3042,6 +3077,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
               .eq("feito", false)
               .gte("data", today);
             if (!delError) {
+              partialWrite = true;
               const { data, error: recError } = await supabase
                 .from("recorrencias")
                 .update(fullChanges)
@@ -3064,6 +3100,10 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
               dispatch({ type: "add", tasks: futurePendingTasks });
             }
             showToast(RECORRENCIA_EDIT_ERROR);
+            if (partialWrite) {
+              // O banco já pode ter removido as tarefas futuras: sincroniza com o servidor.
+              void revalidate();
+            }
           } else if (changes.ativo ?? current.ativo) {
             void generateRecorrencias();
           }
@@ -3085,6 +3125,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
         enqueue(id, async () => {
           let ok = false;
+          let partialWrite = false;
           try {
             const supabase = createClient();
             const { data, error: recError } = await supabase
@@ -3094,6 +3135,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
               .select("id");
             ok = !recError && !!data && data.length > 0;
             if (ok && hasMetaChanges) {
+              partialWrite = true;
               const { error: taskError } = await supabase
                 .from("tarefas")
                 .update(metaChanges)
@@ -3128,13 +3170,23 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
               }
             }
             showToast(RECORRENCIA_EDIT_ERROR);
+            if (partialWrite) {
+              void revalidate();
+            }
           } else if (changes.ativo ?? current.ativo) {
             void generateRecorrencias();
           }
         });
       }
     },
-    [beginMutation, endMutation, enqueue, generateRecorrencias, showToast],
+    [
+      beginMutation,
+      endMutation,
+      enqueue,
+      generateRecorrencias,
+      revalidate,
+      showToast,
+    ],
   );
 
   const removeRecorrencia = useCallback(
@@ -3167,6 +3219,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
 
       void (async () => {
         let ok = false;
+        let partialWrite = false;
         try {
           const supabase = createClient();
           let tasksOk = true;
@@ -3178,6 +3231,7 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
               .eq("feito", false)
               .gte("data", today);
             tasksOk = !tasksError;
+            if (tasksOk) partialWrite = true;
           }
           if (tasksOk) {
             const { error } = await supabase
@@ -3198,10 +3252,14 @@ export function TasksProvider({ children }: { children: React.ReactNode }) {
             restoredTasks: futurePendingTasks,
           });
           showToast(RECORRENCIA_DELETE_ERROR);
+          if (partialWrite) {
+            // As tarefas futuras já podem ter sido removidas no banco: sincroniza com o servidor.
+            void revalidate();
+          }
         }
       })();
     },
-    [beginMutation, endMutation, showToast],
+    [beginMutation, endMutation, revalidate, showToast],
   );
 
   const toggleRecorrencia = useCallback(

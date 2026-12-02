@@ -1,14 +1,14 @@
-# Checklist
+# Feito
 
-App pessoal de checklist. Você descreve em linguagem natural o que precisa fazer, a IA (Gemini) interpreta o texto e o código gera os itens datados. O uso diário é abrir o app, ver os itens de hoje e marcar.
+App pessoal de checklist e organização diária. Você descreve em linguagem natural o que precisa fazer, a IA (Groq) interpreta o texto e o código gera os itens datados. O uso diário é abrir o app, ver os itens de hoje e marcar.
 
-Stack: Next.js (App Router), TypeScript, Tailwind CSS, Supabase (autenticação e banco) e Gemini via API REST.
+Stack: Next.js (App Router), TypeScript, Tailwind CSS, Supabase (autenticação e banco), Groq via API REST e Web Push (`web-push`).
 
 ## Pré-requisitos
 
-- Projeto no Supabase com a tabela `public.tarefas` já criada (colunas `id`, `user_id`, `titulo`, `data`, `feito`, `grupo`, `serie_id`, `criado_em`) e RLS ativo. Este projeto não cria nem altera o schema.
-- Login por e-mail ativado no Supabase (Authentication → Providers → Email).
-- Chave gratuita do Gemini em https://aistudio.google.com/apikey.
+- Projeto no Supabase já configurado com as tabelas do app e RLS ativo (veja o schema de referência em `supabase/schema.sql`). Este projeto não cria nem altera o schema.
+- Provedor de e-mail ativado no Supabase (Authentication → Providers → Email) para login com e-mail e senha ou link mágico.
+- Chave de API do Groq em https://console.groq.com/keys.
 
 ## Configurar o `.env.local`
 
@@ -26,17 +26,17 @@ Stack: Next.js (App Router), TypeScript, Tailwind CSS, Supabase (autenticação 
    | --- | --- |
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → chave `anon` (public) |
-   | `GEMINI_API_KEY` | Google AI Studio → Get API key |
-   | `GEMINI_MODEL` | Nome do modelo com faixa gratuita. Padrão do exemplo: `gemini-3.8-flash` |
+   | `GROQ_API_KEY` | Groq Console → API Keys |
+   | `GROQ_MODEL` | Nome do modelo no Groq. Padrão do código: `gpt-oss-20b` |
    | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Chave pública VAPID (base64url) para Web Push |
    | `VAPID_PRIVATE_KEY` | Chave privada VAPID (apenas no servidor, sem `NEXT_PUBLIC_`) |
    | `VAPID_SUBJECT` | Identificador VAPID (`mailto:...` ou URL HTTPS do app) |
-   | `CRON_SECRET` | Segredo para proteger a rota de envio automático (servidor) |
+   | `CRON_SECRET` | Segredo para proteger a rota de envio automático (`/api/lembrete`) |
    | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → chave `service_role` (apenas servidor) |
 
-   `GEMINI_API_KEY`, `GEMINI_MODEL`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` e `SUPABASE_SERVICE_ROLE_KEY` são lidas somente no servidor. Nunca use o prefixo `NEXT_PUBLIC_` nelas.
+   `GROQ_API_KEY`, `GROQ_MODEL`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` e `SUPABASE_SERVICE_ROLE_KEY` são lidas somente no servidor. Nunca use o prefixo `NEXT_PUBLIC_` nelas.
 
-3. No Supabase, em Authentication → URL Configuration, adicione `http://localhost:3000/auth/callback` em **Redirect URLs** (e `http://localhost:3000` como Site URL durante o desenvolvimento).
+3. Para usar o login por link mágico, configure no Supabase em Authentication → URL Configuration: adicione `http://localhost:3000/auth/callback` em **Redirect URLs** e `http://localhost:3000` como **Site URL** durante o desenvolvimento.
 
 ## Rodar
 
@@ -45,14 +45,16 @@ npm install
 npm run dev
 ```
 
-Abra http://localhost:3000, informe seu e-mail em `/login` e use o link recebido.
+Abra http://localhost:3000 e entre em `/login` com seu e-mail e senha ou usando a opção **Entrar com link por e-mail**.
 
-Outros comandos: `npm run lint` e `npm run build`.
+Outros comandos: `npm test`, `npm run lint` e `npm run build`.
 
 ## Publicar na Vercel
 
 1. Envie o projeto para um repositório Git e importe-o na Vercel.
-2. Em Settings → Environment Variables, cadastre as quatro variáveis: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `GEMINI_API_KEY` e `GEMINI_MODEL`.
+2. Em Settings → Environment Variables, cadastre:
+   - Obrigatórias para o app e interpretação por IA: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `GROQ_API_KEY` e `GROQ_MODEL`.
+   - Obrigatórias para notificações Web Push e lembrete diário via Cron: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` e `SUPABASE_SERVICE_ROLE_KEY`.
 3. Faça o deploy e copie a URL de produção (ex.: `https://seu-app.vercel.app`).
 4. No Supabase, em Authentication → URL Configuration:
    - **Site URL**: `https://seu-app.vercel.app`
@@ -78,4 +80,4 @@ Outros comandos: `npm run lint` e `npm run build`.
 
 ## Privacidade
 
-Na faixa gratuita, o Google pode usar os textos enviados ao Gemini para melhorar seus produtos. Evite dados sensíveis (números de conta, saldos, documentos) ao descrever suas tarefas.
+Os textos enviados na tela Criar são processados pela API do Groq para extrair tarefas, hábitos e contas mensais. Evite incluir dados sensíveis (números de conta, senhas, documentos) ao descrever seus itens.

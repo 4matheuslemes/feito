@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   DeleteIcon,
@@ -17,7 +17,6 @@ import {
   nextMondayISO,
   todayISO,
 } from "@/lib/dates";
-import { createClient } from "@/lib/supabase/client";
 import type { Task } from "@/lib/types";
 
 export type DeleteScope = "item" | "serie";
@@ -37,12 +36,18 @@ export function DeleteSheet({
   onEdit,
   onDelete,
 }: Props) {
-  const { today } = useTasksState();
+  const { tasks, today } = useTasksState();
   const { postponeTask } = useTasksActions();
   const isSeries = task.serie_id !== null;
-  const [totalInSeries, setTotalInSeries] = useState<number | null>(
-    seriesCount ?? null,
-  );
+  const totalInSeries = useMemo(() => {
+    if (!task.serie_id) return null;
+    if (typeof seriesCount === "number") return seriesCount;
+    let count = 0;
+    for (const item of tasks) {
+      if (item.serie_id === task.serie_id) count += 1;
+    }
+    return count;
+  }, [seriesCount, task.serie_id, tasks]);
   const [confirmingSeries, setConfirmingSeries] = useState(false);
   const [postponing, setPostponing] = useState(false);
 
@@ -65,23 +70,6 @@ export function DeleteSheet({
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose]);
-
-  useEffect(() => {
-    if (!task.serie_id) return;
-    let active = true;
-    void createClient()
-      .from("tarefas")
-      .select("id", { count: "exact", head: true })
-      .eq("serie_id", task.serie_id)
-      .then(({ count }) => {
-        if (active && typeof count === "number") {
-          setTotalInSeries(count);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [task.serie_id]);
 
   function handlePostponeTo(targetISO: string) {
     if (!isValidISODate(targetISO)) {

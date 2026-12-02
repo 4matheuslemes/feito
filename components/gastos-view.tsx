@@ -22,7 +22,7 @@ import {
 import { formatMoney } from "@/lib/money";
 
 export function GastosView() {
-  const { tasks, etiquetas, limites, status, today } = useTasks();
+  const { tasks, etiquetas, limites, status, today, refetch } = useTasks();
   const { discreet } = usePrivacy();
 
   const mesAtual = today ? today.slice(0, 7) : null;
@@ -50,8 +50,26 @@ export function GastosView() {
 
   if (status === "loading" || !today || !mesAtual) {
     return (
-      <div className="mx-auto max-w-[600px] px-4 pt-4 pb-32">
+      <div className="pt-4 pb-32">
         <TaskListSkeleton />
+      </div>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <div className="rounded-lg bg-surface-container-low p-6 text-center">
+        <p className="type-body-medium mb-4 text-on-surface-variant">
+          Não foi possível carregar os gastos. Verifique a conexão e tente de
+          novo.
+        </p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-6 text-on-primary"
+        >
+          Tentar novamente
+        </button>
       </div>
     );
   }
@@ -70,7 +88,7 @@ export function GastosView() {
   }
 
   return (
-    <div className="mx-auto max-w-[600px] px-4 pt-2 pb-32">
+    <div className="pt-2 pb-32">
       {/* Cabeçalho */}
       <div className="mb-3 flex items-center justify-between gap-3">
         <h1 className="type-headline-medium text-on-surface">Gastos</h1>
