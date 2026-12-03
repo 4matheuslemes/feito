@@ -1,176 +1,153 @@
-# Feito
+# Feito ✅
 
-**Organização pessoal em um só lugar: tarefas com criação por IA, agenda, finanças pessoais, hábitos e sonhos em um PWA mobile-first.**
+**Escreva o que você precisa fazer — o Feito entende, organiza e te lembra.**
 
-[![Next.js](https://img.shields.io/badge/Next.js-16.4-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20Auth-3ECF8E?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)](https://checkfeito.vercel.app/)
+O Feito é um app pessoal de organização (PWA) que transforma texto em linguagem natural em tarefas com data e hora, usando IA. Além das tarefas, ele cuida da agenda, das finanças pessoais e dos hábitos — tudo num só lugar, pensado para o uso diário no celular.
 
-Aplicação no ar: [checkfeito.vercel.app](https://checkfeito.vercel.app/) *(tela de login — uso pessoal com isolamento por conta via RLS)*
+🔗 **No ar:** [checkfeito.vercel.app](https://checkfeito.vercel.app/) *(acesso com login)*
 
----
-
-## Sobre o projeto
-
-No dia a dia, acompanhar compromissos, contas recorrentes, parcelamentos, hábitos e metas pessoais costuma exigir vários aplicativos separados que não conversam entre si.
-
-O **Feito** resolve essa fragmentação em um único PWA mobile-first (largura focada em `600px`) com interface baseada no **Material Design 3**. A arquitetura é **local-first em memória com snapshot em `localStorage` e mutações otimistas com rollback**, garantindo resposta imediata na interface enquanto sincroniza com o PostgreSQL no Supabase.
-
-**Público-alvo:** uso pessoal (conta individual autenticada), em português (`pt-BR`), focado em agilidade no registro diário e clareza financeira.
+![Next.js](https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)
 
 ---
 
-## Screenshots
+## 📌 Sobre o projeto
 
-<!--
-  Substitua os caminhos abaixo pelos prints reais do app (salve em `docs/screenshots/`).
-  Sugestão em viewport mobile (~390x844):
-  1. Home ("Hoje")
-  2. Criação em linguagem natural com rascunhos da IA (/criar)
-  3. Detalhe de Plano financeiro com gráfico SVG de saldo (/planos/[id])
-  4. Gastos e limites (/gastos) ou Sonhos (/sonhos)
--->
+Quem usa lista de tarefas conhece o atrito: abrir o app, preencher título, data, hora, recorrência… O Feito elimina essa etapa. Você escreve como falaria — *"pagar o cartão dia 10, academia seg/qua/sex, revisar o orçamento sexta"* — e a IA (Groq) interpreta o texto e gera os itens já datados. O uso diário é simples: abrir o app, ver o que é de hoje e marcar como feito.
 
-| Tela inicial (Hoje) | Criação com IA | Planos e gráfico de saldo | Sonhos e etapas |
-| :---: | :---: | :---: | :---: |
-| ![Tela inicial do Feito](docs/screenshots/home.png) | ![Criação de tarefas por IA](docs/screenshots/criar-ia.png) | ![Detalhe do plano financeiro](docs/screenshots/planos.png) | ![Lista de sonhos com passos](docs/screenshots/sonhos.png) |
+O projeto nasceu como ferramenta pessoal e cresceu para cobrir o restante da organização do dia a dia: contas e finanças, hábitos e metas de longo prazo (a área de Sonhos).
 
----
+## ✨ Funcionalidades
 
-## Funcionalidades
+**Tarefas e IA**
+- Criação em linguagem natural interpretada por IA (Groq, via API REST) ou manual
+- Itens únicos, séries semanais, hábitos e contas mensais recorrentes
+- Tela **Hoje**: itens do dia, progresso, atrasados e atalho para adiar
+- **Agenda** completa, com busca e filtros
+- Etiquetas personalizáveis (8 cores e 20 ícones)
 
-### Tarefas e Criação com IA
-- **Entrada em linguagem natural (`/criar`):** descreva tarefas, gastos, hábitos ou contas mensais em texto livre (até 500 caracteres) e a API da Groq gera rascunhos estruturados e editáveis antes da confirmação, validados com Zod.
-- **Visão "Hoje" (`/`):** progresso do dia, itens atrasados com adiamento rápido para hoje, lista do dia, prévia dos próximos 6 dias, hábitos ativos e atalhos para o plano em destaque e para sonhos.
-- **Gestão diária:** criação manual, edição completa, adiamento individual ou em lote, exclusão de item único ou série semanal e desfazer exclusão via snackbar.
+**Finanças pessoais**
+- Entradas e saídas com previsto × realizado
+- Planos com projeção acumulada de saldo e gráfico
+- Check-in semanal: saldo real × projetado
+- Contas mensais com geração automática 3 meses à frente
+- Dívidas e parcelamentos, com cálculo de quitação antecipada
+- Gastos por etiqueta, com limites mensais
+- **Modo discreto**, que mascara os valores na tela
 
-### Agenda e Organização
-- **Agenda completa (`/agenda`):** navegação por Mês -> Semana -> Dia, busca normalizada (ignora acentos e maiúsculas), filtros por status e etiqueta, atalho "Ir para hoje" e expandir/recolher tudo.
-- **Etiquetas (`/etiquetas`):** categorias personalizáveis com 8 cores tonais (Material Design 3), 20 ícones SVG inline e contagem de vínculos.
+**Hábitos e metas**
+- Hábitos com metas semanais (1–7× por semana), sequências (streaks) e gráfico das últimas 8 semanas
+- Área de **Sonhos**: metas quebradas em etapas checáveis, com atalho na tela inicial
 
-### Finanças Pessoais
-- **Previsto x Realizado:** itens podem carregar valor de entrada ou saída; ao marcar como feito, registra o valor pago com correção rápida sem sobrescrever o valor previsto.
-- **Planos financeiros (`/planos`, `/planos/[id]`):** acompanhamento por período com saldo inicial, entradas, saídas, saldo projetado, saldo realizado, economia acumulada e gráfico SVG de evolução do saldo.
-- **Check-in semanal (`/checkin`):** conferência periódica (domingo/segunda) comparando o saldo real da conta contra o projetado e realizado, com observação e histórico.
-- **Contas mensais (`/contas`):** regras recorrentes com geração automática 3 meses à frente e ajuste de vencimento em meses curtos.
-- **Parcelamentos e dívidas (`/parcelamentos`):** geração automática de parcelas, saldo devedor e **quitação antecipada atômica** via função RPC no PostgreSQL (`quitar_parcelamento`) com cálculo de desconto/economia.
-- **Gastos e limites (`/gastos`):** visão mensal de saídas agrupadas por etiqueta comparando pago e previsto frente ao limite mensal definido.
+**Plataforma**
+- PWA mobile-first (instalável, largura otimizada para celular)
+- Lembrete diário por **Web Push** (cron às 7h, horário de Campo Grande/MS), com selo no ícone do app
+- Login por e-mail/senha ou link mágico por e-mail (Supabase Auth)
+- Exportação dos dados em JSON/CSV
+- Interface em português (pt-BR)
 
-### Hábitos e Sonhos
-- **Hábitos (`/habitos`):** metas semanais (1 a 7x/semana), cálculo de sequência atual e melhor sequência, e histórico das últimas 8 semanas.
-- **Sonhos (`/sonhos`):** cadastro de planos pessoais com descrição, valor estimado, prazo, etiqueta e checklist interno de etapas checáveis, com seção recolhível de sonhos realizados.
+## 🛠️ Tecnologias
 
-### PWA, Privacidade e Dados
-- **PWA instalável:** manifesto configurado, suporte a iOS Safari standalone, tema claro/escuro/sistema e ícones SVG inline.
-- **Modo discreto:** mascara valores monetários em toda a interface com um toque no cabeçalho.
-- **Web Push e App Badge:** lembrete diário via Vercel Cron (`/api/lembrete`) com atualização do selo no ícone do app (Badging API).
-- **Exportação:** backup local dos dados em **JSON** e **CSV**.
+| Camada | Tecnologia |
+|---|---|
+| Framework | Next.js 16 (App Router) + React 19 |
+| Linguagem | TypeScript |
+| Estilização | Tailwind CSS v4 |
+| Banco de dados e autenticação | Supabase (PostgreSQL + Auth, com PLpgSQL) |
+| IA | Groq via API REST (endpoint compatível com OpenAI) |
+| Notificações | Web Push (`web-push`, chaves VAPID) + cron da Vercel |
+| Validação | Zod |
+| Testes | Vitest |
+| Deploy | Vercel (região São Paulo — gru1) |
 
----
-
-## Tecnologias
-
-| Camada | Tecnologias |
-| :--- | :--- |
-| **Framework e UI** | Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript 5 (`strict`) |
-| **Estilização** | Tailwind CSS v4, Material Design 3 (tokens CSS), `next-themes`, SVGs inline |
-| **Banco e Auth** | Supabase (PostgreSQL, PostgREST, Auth e-mail/senha + magic link, RLS e RPC) |
-| **IA e Validação** | Groq API (REST OpenAI-compatible) + Zod 4 |
-| **PWA e Push** | Service Worker (`public/sw.js`), Web Push (`web-push` + VAPID), Badging API |
-| **Testes e Lint** | Vitest 4 (107 testes unitários), ESLint 9 |
-| **Deploy** | Vercel (região `gru1` — São Paulo) + Vercel Cron |
-
----
-
-## Como rodar localmente
+## 🚀 Como rodar localmente
 
 ### Pré-requisitos
-- **Node.js** 20+ e **npm**
-- Projeto criado no [Supabase](https://supabase.com/)
-- Chave de API da [Groq](https://console.groq.com/)
-- *(Opcional)* Chaves VAPID para testar Web Push localmente (`npx web-push generate-vapid-keys`)
+
+- Node.js 18 ou superior
+- Uma conta no [Supabase](https://supabase.com/) (plano gratuito basta)
+- Uma chave de API da [Groq](https://console.groq.com/keys) (gratuita)
 
 ### Passo a passo
 
-1. Clone o repositório e instale as dependências:
 ```bash
+# 1. Clone o repositório
 git clone https://github.com/4matheuslemes/feito.git
 cd feito
+
+# 2. Instale as dependências
 npm install
-```
 
-2. Crie o schema no Supabase executando o arquivo `supabase/schema.sql` no **SQL Editor** do seu projeto (cria as 12 tabelas, constraints, índices, políticas de RLS e a RPC `quitar_parcelamento`).
-
-3. Configure as variáveis de ambiente copiando o exemplo e preenchendo seus valores:
-```bash
+# 3. Configure as variáveis de ambiente
 cp .env.local.example .env.local
-```
+# ...e preencha os valores no .env.local (veja a tabela abaixo)
 
-```env
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL="https://seu-projeto.supabase.co"
-NEXT_PUBLIC_SUPABASE_ANON_KEY="sua-chave-anon-publica"
-SUPABASE_SERVICE_ROLE_KEY="sua-chave-service-role-apenas-servidor"
+# 4. Crie as tabelas no Supabase
+# No painel do seu projeto Supabase, abra o SQL Editor e execute o conteúdo de supabase/schema.sql
 
-# IA (Groq)
-GROQ_API_KEY="sua-chave-groq"
-GROQ_MODEL="gpt-oss-20b"
-
-# Web Push (VAPID) e Cron
-NEXT_PUBLIC_VAPID_PUBLIC_KEY="sua-chave-vapid-publica"
-VAPID_PRIVATE_KEY="sua-chave-vapid-privada"
-VAPID_SUBJECT="mailto:seu-email@exemplo.com"
-CRON_SECRET="segredo-aleatorio-para-o-cron"
-```
-
-4. Inicie o servidor de desenvolvimento:
-```bash
+# 5. Rode o projeto
 npm run dev
 ```
 
 Acesse [http://localhost:3000](http://localhost:3000).
 
-### Scripts disponíveis
+### Variáveis de ambiente
+
+| Variável | Para que serve |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Chave pública (anon) do Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave de serviço do Supabase (somente servidor) |
+| `GROQ_API_KEY` | Chave da API da Groq |
+| `GROQ_MODEL` | Modelo de IA (padrão: `gpt-oss-20b`) |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Chave pública VAPID (Web Push) |
+| `VAPID_PRIVATE_KEY` | Chave privada VAPID (somente servidor) |
+| `VAPID_SUBJECT` | Contato do remetente das notificações (ex.: `mailto:voce@email.com`) |
+| `CRON_SECRET` | Segredo que protege a rota do lembrete diário |
+| `NEXT_PUBLIC_APP_URL` | URL pública do app (ex.: `https://checkfeito.vercel.app`) |
+
+> ⚠️ Nunca suba o `.env.local` preenchido para o GitHub. O repositório traz o `.env.local.example` apenas com os nomes das variáveis.
+
+### Outros comandos
+
 ```bash
-npm test       # Executa os testes unitários (Vitest)
-npm run lint   # Executa o ESLint
-npm run build  # Valida e gera o build de produção
+npm test        # roda os testes (Vitest)
+npm run build   # build de produção
 ```
 
----
+## 📂 Estrutura do projeto
 
-## Estrutura do projeto
-
-```text
+```
 feito/
-├── app/
-│   ├── (app)/                # Rotas autenticadas (Hoje, Agenda, Criar, Planos, Check-in,
-│   │                         # Hábitos, Contas, Parcelamentos, Gastos, Etiquetas, Sonhos, Senha)
-│   ├── api/
-│   │   ├── interpretar/      # Interpretação em linguagem natural via Groq + Zod
-│   │   └── lembrete/         # Cron diário de Web Push e endpoint de teste
-│   ├── auth/callback/        # Callback de autenticação (Magic Link)
-│   ├── login/                # Tela pública de login
-│   ├── globals.css           # Tokens Material Design 3 e tipografia
-│   └── manifest.ts           # Manifesto PWA
-├── components/
-│   ├── tasks-store/          # Store modularizado (types, snapshot, reducer, runtime, sync e actions)
-│   ├── tasks-provider.tsx    # Orquestrador do estado local-first e sincronização
-│   └── *.tsx                 # Views, bottom sheets/modais e ícones SVG inline
-├── lib/                      # Regras de negócio puras + testes unitários (*.test.ts)
-├── public/                   # Ícones PWA e Service Worker (sw.js)
+├── app/                  # Rotas do Next.js (App Router)
+│   └── (app)/            # Área logada: hoje, tarefas, agenda, finanças, hábitos, sonhos...
+├── lib/                  # Cliente da IA (Groq), clientes Supabase e utilitários
 ├── supabase/
-│   └── schema.sql            # Schema de produção completo (tabelas, índices, RLS e RPC)
-├── DESIGN.md                 # Especificação do Design System Material 3
-├── proxy.ts                  # Renovação de sessão Supabase e proteção de rotas
-├── vitest.config.ts          # Configuração do Vitest
-└── vercel.json               # Região de deploy e Vercel Cron
+│   └── schema.sql        # Estrutura do banco de dados
+├── public/               # Manifesto e ícones do PWA
+└── vercel.json           # Cron do lembrete diário (0 11 * * * UTC)
 ```
+
+## 📱 Notificações no iPhone
+
+Para receber os lembretes no iPhone, instale o PWA: abra o app no Safari → **Compartilhar** → **Adicionar à Tela de Início**. As notificações push no iOS só funcionam para apps instalados dessa forma.
+
+## 🔒 Privacidade
+
+O Feito é um app de uso pessoal: cada usuário acessa apenas os próprios dados (autenticação e regras do Supabase), e o modo discreto permite esconder valores financeiros em ambientes compartilhados.
+
+## 📸 Screenshots
+
+<!-- Adicione aqui capturas de tela do app (ex.: pasta docs/screenshots/): tela Hoje, criação com IA, finanças e hábitos. -->
+
+| Hoje | Criação com IA | Finanças |
+|---|---|---|
+| *(em breve)* | *(em breve)* | *(em breve)* |
 
 ---
 
-## Autor
-
-Desenvolvido por **Matheus de Oliveira Lemes** — [GitHub](https://github.com/4matheuslemes).
+Desenvolvido por **Matheus Lemes** — [GitHub](https://github.com/4matheuslemes) · [LinkedIn](https://www.linkedin.com/in/4matheuslemes) · [Portfólio](https://molemes.vercel.app/)
