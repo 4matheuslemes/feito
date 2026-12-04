@@ -251,6 +251,15 @@ Mobile primeiro, margens de 16px, conteúdo centralizado com largura máxima de 
 - **Folhas (`components/sonho-sheet.tsx`, `components/sonho-detail-sheet.tsx`):** Renderizadas via portal com bloqueio de rolagem e fechamento por `Escape`. `SonhoSheet` cria/edita título, nota, valor estimado, prazo, etiqueta e passos. `SonhoDetailSheet` exibe os metadados, permite marcar/adicionar/remover passos inline, destaca `"Marcar como realizado"` quando todos os passos estão concluídos (ou `"Reabrir sonho"` quando realizado), e oferece `"Editar"` e `"Excluir"` (com diálogo de confirmação).
 - **Acesso:** Item `"Sonhos"` no menu de Ajustes (`components/app-header.tsx`) com `StarIcon` inline e cartão-atalho compacto `min-h-14` na Home (`components/home-view.tsx`) levando a `/sonhos`.
 
+## 24. Módulo Financeiro independente (`/financeiro`)
+
+- **Isolamento completo (`lib/financeiro.ts`, `components/financeiro/use-financeiro.tsx`):** Módulo 100% separado de tarefas, planos, check-ins, hábitos e sonhos. Possui tabelas próprias (`fin_config`, `fin_contas_fixas`, `fin_financiamentos`, `fin_lancamentos`) e store próprio com cache local em `localStorage` (`feito:financeiro:v1:<userId>`) e mutações otimistas com reversão e aviso.
+- **Largura expandida exclusiva no desktop (`components/app-shell.tsx`):** Apenas em `/financeiro` (e subrotas) o container principal e o cabeçalho (`AppHeader`) expandem no desktop para `md:max-w-4xl lg:max-w-6xl` (`1152px`), enquanto todas as demais rotas permanecem estritamente em `max-w-[600px]`. A barra flutuante não recolhe em `/financeiro`.
+- **Dashboard (`components/financeiro/financeiro-view.tsx`):** Cabeçalho com título `"Financeiro"`, seletor de mês (`"Dezembro de 2026"` + `"Mês atual"`), ajuste de `"Saldo inicial"`, botão preenchido `"Novo lançamento"` e abas internas `"Visão geral"` e `"Lançamentos"`.
+  * **Visão geral (`lg:grid-cols-12`):** 4 KPIs no topo (`"Saldo após tudo"` em `primary-container` ou `error-container` quando negativo com `"Saldo pago hoje"`, `"Entradas do mês"`, `"Saídas do mês"` e `"Resultado do mês"`), gráfico SVG inline de barras de 6 meses (`components/financeiro/financeiro-chart.tsx`), lista `"Próximos pendentes do mês"` com baixa em 1 clique, barras `"Gastos por categoria"` e `"Resumo de saldo"` estilo planilha.
+  * **Lançamentos:** busca NFD sem acento e filtros por tipo/status; tabela limpa no desktop e lista compacta `min-h-12` no mobile, com rodapé de totais e confirmação de exclusão via portal.
+  * **Folhas e privacidade (`components/financeiro/lancamento-sheet.tsx`, `saldo-inicial-sheet.tsx`):** modais via `createPortal` com travamento de rolagem e `Escape`; todos os valores monetários (incluindo eixos e painéis do gráfico e avisos) usam `<Money />` e `formatMoney(..., { discreet })`.
+
 
 
 

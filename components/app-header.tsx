@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { FeitoMark } from "@/components/feito-mark";
 import { ExportSheet } from "@/components/export-sheet";
@@ -18,6 +18,7 @@ import {
   TaskAltIcon,
   VisibilityIcon,
   VisibilityOffIcon,
+  WalletIcon,
 } from "@/components/icons";
 import { usePrivacy } from "@/components/privacy-provider";
 import { PushSettings } from "@/components/push-settings";
@@ -44,6 +45,46 @@ const THEME_OPTIONS = [
   { value: "light", label: "Claro" },
   { value: "dark", label: "Escuro" },
 ] as const;
+
+function FinanceiroHeaderButton() {
+  const pathname = usePathname();
+  const isFinanceiro =
+    pathname === "/financeiro" || pathname.startsWith("/financeiro/");
+
+  return (
+    <Link
+      href="/financeiro"
+      prefetch
+      aria-label="Financeiro"
+      aria-current={isFinanceiro ? "page" : undefined}
+      className={`state-layer flex size-12 items-center justify-center rounded-full ${
+        isFinanceiro
+          ? "bg-secondary-container text-on-secondary-container"
+          : "text-on-surface-variant"
+      }`}
+    >
+      <WalletIcon size={24} />
+    </Link>
+  );
+}
+
+function FinanceiroMenuLink({ onClose }: { onClose: () => void }) {
+  const pathname = usePathname();
+  const isFinanceiro =
+    pathname === "/financeiro" || pathname.startsWith("/financeiro/");
+
+  return (
+    <Link
+      href="/financeiro"
+      onClick={onClose}
+      aria-current={isFinanceiro ? "page" : undefined}
+      className="state-layer flex h-14 w-full items-center gap-4 rounded-lg bg-primary-container px-4 text-left text-on-primary-container"
+    >
+      <WalletIcon size={24} />
+      <span className="type-title-small">Financeiro</span>
+    </Link>
+  );
+}
 
 export function AppHeader() {
   const router = useRouter();
@@ -84,6 +125,20 @@ export function AppHeader() {
       </div>
 
       <div className="-mr-2 flex items-center">
+        <Suspense
+          fallback={
+            <Link
+              href="/financeiro"
+              aria-label="Financeiro"
+              className="state-layer flex size-12 items-center justify-center rounded-full text-on-surface-variant"
+            >
+              <WalletIcon size={24} />
+            </Link>
+          }
+        >
+          <FinanceiroHeaderButton />
+        </Suspense>
+
         <button
           type="button"
           aria-label={discreet ? "Mostrar valores" : "Esconder valores"}
@@ -158,6 +213,12 @@ export function AppHeader() {
               <PushSettings />
 
               <div className="mx-4 my-2 border-t border-outline-variant" />
+
+              <div className="px-3 py-1">
+                <Suspense fallback={null}>
+                  <FinanceiroMenuLink onClose={() => setOpen(false)} />
+                </Suspense>
+              </div>
 
               <Link
                 href="/planos"
