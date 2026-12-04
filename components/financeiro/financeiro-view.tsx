@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { ContaFixaSheet } from "@/components/financeiro/conta-fixa-sheet";
 import { FinanceiroChart } from "@/components/financeiro/financeiro-chart";
+import { FinanciamentoDetailSheet } from "@/components/financeiro/financiamento-detail-sheet";
+import { FinanciamentoSheet } from "@/components/financeiro/financiamento-sheet";
 import { LancamentoSheet } from "@/components/financeiro/lancamento-sheet";
 import { SaldoInicialSheet } from "@/components/financeiro/saldo-inicial-sheet";
 import { useFinanceiro } from "@/components/financeiro/use-financeiro";
@@ -14,23 +17,35 @@ import {
   CloseIcon,
   DeleteIcon,
   EditIcon,
+  EventRepeatIcon,
+  ExpandMoreIcon,
   SearchIcon,
   TaskAltIcon,
   WalletIcon,
 } from "@/components/icons";
 import { Money } from "@/components/privacy-provider";
 import { TextField } from "@/components/text-field";
-import { formatShortBR } from "@/lib/dates";
+import { formatFullBR, formatShortBR } from "@/lib/dates";
 import {
   addMonthsFinYM,
   filtrarLancamentos,
   formatMonthYearFinBR,
   gastosPorCategoria,
   mesDoLancamento,
+  proximaCompetenciaConta,
+  resumoContasFixasFin,
+  resumoFinanciamento,
+  resumoGeralFinanciamentos,
   resumoMesFin,
   saldoAcumuladoAte,
   serieUltimosMeses,
   valorEfetivoFin,
+  type FinContaFixa,
+  type FinContaFixaEdit,
+  type FinContaFixaInput,
+  type FinFinanciamento,
+  type FinFinanciamentoEdit,
+  type FinFinanciamentoInput,
   type FinLancamento,
   type FinLancamentoEdit,
   type FinLancamentoInput,
@@ -38,11 +53,13 @@ import {
 } from "@/lib/financeiro";
 import { roundMoney } from "@/lib/money";
 
-type FinTabId = "visao-geral" | "lancamentos";
+type FinTabId = "visao-geral" | "lancamentos" | "contas-fixas" | "financiamentos";
 
 const FIN_TABS: ReadonlyArray<{ id: FinTabId; label: string }> = [
   { id: "visao-geral", label: "Visão geral" },
   { id: "lancamentos", label: "Lançamentos" },
+  { id: "contas-fixas", label: "Contas fixas" },
+  { id: "financiamentos", label: "Financiamentos" },
 ];
 
 function FinCheckCircle({
@@ -92,6 +109,24 @@ function FinCheckCircle({
       </span>
     </button>
   );
+}
+
+function OrigemBadge({ item }: { item: FinLancamento }) {
+  if (item.conta_fixa_id) {
+    return (
+      <span className="type-label-medium inline-flex h-5 shrink-0 items-center rounded-xs bg-surface-container-high px-1.5 text-on-surface-variant">
+        Fixa
+      </span>
+    );
+  }
+  if (item.financiamento_id) {
+    return (
+      <span className="type-label-medium inline-flex h-5 shrink-0 items-center rounded-xs bg-surface-container-high px-1.5 text-on-surface-variant">
+        Parcela
+      </span>
+    );
+  }
+  return null;
 }
 
 function ConfirmDeleteDialog({
@@ -164,6 +199,87 @@ function ConfirmDeleteDialog({
   );
 }
 
+function ConfirmDeleteContaFixaDialog({
+  conta,
+  onConfirm,
+  onCancel,
+}: {
+  conta: FinContaFixa;
+  onConfirm: (removerPendentesFuturos: boolean) => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onCancel();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onCancel]);
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center px-4">
+      <div
+        className="animate-fade-in fixed inset-0 z-[60] bg-scrim/32"
+        onClick={onCancel}
+      />
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="fin-delete-conta-title"
+        aria-describedby="fin-delete-conta-desc"
+        className="animate-dialog-in relative z-[70] w-full max-w-[380px] rounded-xl bg-surface-container-high p-6 text-on-surface"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h2
+          id="fin-delete-conta-title"
+          className="type-headline-small text-on-surface"
+        >
+          Excluir conta fixa
+        </h2>
+        <p
+          id="fin-delete-conta-desc"
+          className="type-body-medium mt-3 text-on-surface-variant"
+        >
+          Como deseja excluir “{conta.titulo}”? Lançamentos já pagos permanecem
+          no histórico.
+        </p>
+
+        <div className="mt-5 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => onConfirm(false)}
+            className="state-layer type-label-large flex min-h-12 w-full items-center justify-center rounded-full border border-outline px-4 text-center text-on-surface"
+          >
+            Excluir só a regra
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm(true)}
+            className="state-layer type-label-large flex min-h-12 w-full items-center justify-center rounded-full bg-error-container px-4 text-center text-on-error-container"
+          >
+            Excluir regra e pendentes futuros
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="state-layer type-label-large mt-1 flex min-h-12 w-full items-center justify-center rounded-full px-4 text-primary"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function FinanceiroSkeleton() {
   return (
     <div className="space-y-4 pt-2">
@@ -187,6 +303,8 @@ export function FinanceiroView() {
   const {
     config,
     lancamentos,
+    contasFixas,
+    financiamentos,
     status,
     today,
     toast,
@@ -195,12 +313,22 @@ export function FinanceiroView() {
     updateLancamento,
     togglePago,
     removeLancamento,
+    ensureContasFixasAte,
+    addContaFixa,
+    updateContaFixa,
+    toggleContaFixaAtivo,
+    removeContaFixa,
+    addFinanciamento,
+    updateFinanciamento,
+    quitarFinanciamento,
+    removeFinanciamento,
     refetch,
   } = useFinanceiro();
 
   const [activeTab, setActiveTab] = useState<FinTabId>("visao-geral");
   const [mesOverride, setMesOverride] = useState<string | null>(null);
 
+  // Modais de lançamentos e saldo inicial
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<FinLancamento | undefined>(
     undefined,
@@ -208,6 +336,22 @@ export function FinanceiroView() {
   const [saldoSheetOpen, setSaldoSheetOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState<FinLancamento | null>(null);
 
+  // Modais de contas fixas
+  const [contaSheetOpen, setContaSheetOpen] = useState(false);
+  const [editingConta, setEditingConta] = useState<FinContaFixa | undefined>(
+    undefined,
+  );
+  const [deletingConta, setDeletingConta] = useState<FinContaFixa | null>(null);
+
+  // Modais de financiamentos
+  const [finSheetOpen, setFinSheetOpen] = useState(false);
+  const [editingFin, setEditingFin] = useState<FinFinanciamento | undefined>(
+    undefined,
+  );
+  const [detailFinId, setDetailFinId] = useState<string | null>(null);
+  const [quitadosOpen, setQuitadosOpen] = useState(false);
+
+  // Filtros de lançamentos
   const [filtroTipo, setFiltroTipo] = useState<"todos" | FinTipo>("todos");
   const [filtroStatus, setFiltroStatus] = useState<
     "todos" | "pago" | "pendente"
@@ -216,6 +360,14 @@ export function FinanceiroView() {
 
   const mesAtual = today ? today.slice(0, 7) : "";
   const mesSelecionado = mesOverride ?? mesAtual;
+
+  // Ao navegar para um mês futuro, garante contas fixas geradas até lá (máx. +12 meses no store)
+  useEffect(() => {
+    if (status !== "ready" || !mesAtual || !mesSelecionado) return;
+    if (mesSelecionado > mesAtual) {
+      void ensureContasFixasAte(mesSelecionado);
+    }
+  }, [status, mesAtual, mesSelecionado, ensureContasFixasAte]);
 
   const acumulado = useMemo(() => {
     if (!mesSelecionado) {
@@ -279,6 +431,43 @@ export function FinanceiroView() {
     };
   }, [listaFiltrada]);
 
+  const resumoContasFixas = useMemo(
+    () => resumoContasFixasFin(contasFixas),
+    [contasFixas],
+  );
+
+  const resumoGeralFin = useMemo(
+    () => resumoGeralFinanciamentos(financiamentos, lancamentos),
+    [financiamentos, lancamentos],
+  );
+
+  const financiamentosComResumo = useMemo(
+    () =>
+      financiamentos.map((fin) => ({
+        fin,
+        resumo: resumoFinanciamento(fin, lancamentos),
+      })),
+    [financiamentos, lancamentos],
+  );
+
+  const financiamentosEmAndamento = useMemo(
+    () => financiamentosComResumo.filter((item) => !item.resumo.quitado),
+    [financiamentosComResumo],
+  );
+
+  const financiamentosQuitados = useMemo(
+    () => financiamentosComResumo.filter((item) => item.resumo.quitado),
+    [financiamentosComResumo],
+  );
+
+  const detailFin = useMemo(
+    () =>
+      detailFinId
+        ? financiamentos.find((item) => item.id === detailFinId) ?? null
+        : null,
+    [detailFinId, financiamentos],
+  );
+
   if (status === "loading" || !today || !mesAtual) {
     return (
       <div className="pb-24">
@@ -326,6 +515,26 @@ export function FinanceiroView() {
     setSheetOpen(true);
   }
 
+  function openNewContaSheet() {
+    setEditingConta(undefined);
+    setContaSheetOpen(true);
+  }
+
+  function openEditContaSheet(conta: FinContaFixa) {
+    setEditingConta(conta);
+    setContaSheetOpen(true);
+  }
+
+  function openNewFinSheet() {
+    setEditingFin(undefined);
+    setFinSheetOpen(true);
+  }
+
+  function openEditFinSheet(fin: FinFinanciamento) {
+    setEditingFin(fin);
+    setFinSheetOpen(true);
+  }
+
   async function handleSaveLancamento(
     payload: FinLancamentoInput | FinLancamentoEdit,
     existingId?: string,
@@ -334,6 +543,28 @@ export function FinanceiroView() {
       await updateLancamento(existingId, payload);
     } else {
       await addLancamento(payload as FinLancamentoInput);
+    }
+  }
+
+  async function handleSaveContaFixa(
+    payload: FinContaFixaInput | FinContaFixaEdit,
+    existingId?: string,
+  ) {
+    if (existingId) {
+      await updateContaFixa(existingId, payload);
+    } else {
+      await addContaFixa(payload as FinContaFixaInput);
+    }
+  }
+
+  async function handleSaveFinanciamento(
+    payload: FinFinanciamentoInput | FinFinanciamentoEdit,
+    existingId?: string,
+  ) {
+    if (existingId) {
+      await updateFinanciamento(existingId, payload);
+    } else {
+      await addFinanciamento(payload as FinFinanciamentoInput);
     }
   }
 
@@ -364,9 +595,9 @@ export function FinanceiroView() {
           </div>
         </div>
 
-        {/* Barra de seleção de mês + Abas internas */}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center justify-between gap-1 rounded-lg bg-surface-container-low px-1 py-1 md:min-w-[320px]">
+        {/* Barra de seleção de mês + Abas internas (4 abas responsivas) */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center justify-between gap-1 rounded-lg bg-surface-container-low px-1 py-1 lg:min-w-[300px]">
             <button
               type="button"
               aria-label="Mês anterior"
@@ -404,7 +635,7 @@ export function FinanceiroView() {
           <div
             role="tablist"
             aria-label="Seções do Financeiro"
-            className="flex items-center gap-2 rounded-full bg-surface-container-low p-1.5"
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-full bg-surface-container-low p-1.5"
           >
             {FIN_TABS.map((tab) => {
               const selected = activeTab === tab.id;
@@ -415,7 +646,7 @@ export function FinanceiroView() {
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`state-layer type-label-large flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-full px-5 transition-colors md:flex-initial ${
+                  className={`state-layer type-label-large flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 whitespace-nowrap transition-colors ${
                     selected
                       ? "bg-secondary-container text-on-secondary-container"
                       : "text-on-surface-variant"
@@ -430,7 +661,8 @@ export function FinanceiroView() {
         </div>
       </section>
 
-      {activeTab === "visao-geral" ? (
+      {/* ========================= 1. VISÃO GERAL ========================= */}
+      {activeTab === "visao-geral" && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Linha de 4 KPIs */}
           <section
@@ -570,9 +802,12 @@ export function FinanceiroView() {
                         className="state-layer flex min-h-12 min-w-0 flex-1 items-center justify-between gap-3 rounded-sm px-2 text-left"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="type-body-large truncate text-on-surface">
-                            {item.titulo}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="type-body-large truncate text-on-surface">
+                              {item.titulo}
+                            </p>
+                            <OrigemBadge item={item} />
+                          </div>
                           <p className="type-body-small truncate text-on-surface-variant tabular-nums">
                             {formatShortBR(item.data)}
                             {item.categoria ? ` · ${item.categoria}` : ""}
@@ -724,10 +959,74 @@ export function FinanceiroView() {
                 </div>
               </dl>
             </section>
+
+            {/* Compromissos fixos e financiamentos */}
+            <section className="rounded-lg bg-surface-container-low p-4">
+              <h2 className="type-title-medium mb-3 text-on-surface">
+                Compromissos fixos e financiamentos
+              </h2>
+
+              <div className="divide-y divide-outline-variant tabular-nums">
+                <div className="flex items-center justify-between gap-3 pb-3">
+                  <div className="min-w-0">
+                    <p className="type-body-medium text-on-surface">
+                      Contas fixas ativas ({resumoContasFixas.ativas})
+                    </p>
+                    <p className="type-body-small text-on-surface-variant">
+                      Saídas <Money value={resumoContasFixas.saidasMensais} />
+                      /mês
+                      {resumoContasFixas.entradasMensais > 0 && (
+                        <>
+                          {" · "}Entradas{" "}
+                          <Money value={resumoContasFixas.entradasMensais} />
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("contas-fixas")}
+                    className="state-layer type-label-large inline-flex min-h-12 shrink-0 items-center justify-center rounded-full px-3 text-primary"
+                  >
+                    Ver fixas
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-3">
+                  <div className="min-w-0">
+                    <p className="type-body-medium text-on-surface">
+                      Financiamentos ativos ({resumoGeralFin.ativos})
+                    </p>
+                    <p className="type-body-small text-on-surface-variant">
+                      Saldo restante{" "}
+                      <span className="type-label-medium text-on-surface">
+                        <Money value={resumoGeralFin.totalRestante} />
+                      </span>
+                      {resumoGeralFin.parcelaMensalAtiva > 0 && (
+                        <>
+                          {" · "}
+                          <Money value={resumoGeralFin.parcelaMensalAtiva} />
+                          /mês
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("financiamentos")}
+                    className="state-layer type-label-large inline-flex min-h-12 shrink-0 items-center justify-center rounded-full px-3 text-primary"
+                  >
+                    Ver parcelas
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
-      ) : (
-        /* Aba Lançamentos */
+      )}
+
+      {/* ========================= 2. LANÇAMENTOS ========================= */}
+      {activeTab === "lancamentos" && (
         <section className="space-y-4">
           {/* Busca + filtros */}
           <div className="space-y-3 rounded-lg bg-surface-container-low p-4">
@@ -909,15 +1208,18 @@ export function FinanceiroView() {
                           </td>
 
                           <td className="px-3 py-2">
-                            <p
-                              className={`type-body-large ${
-                                item.pago
-                                  ? "text-on-surface-variant line-through"
-                                  : "text-on-surface"
-                              }`}
-                            >
-                              {item.titulo}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p
+                                className={`type-body-large ${
+                                  item.pago
+                                    ? "text-on-surface-variant line-through"
+                                    : "text-on-surface"
+                                }`}
+                              >
+                                {item.titulo}
+                              </p>
+                              <OrigemBadge item={item} />
+                            </div>
                             {(item.categoria || item.observacao) && (
                               <p className="type-body-small text-on-surface-variant">
                                 {item.categoria ?? ""}
@@ -1000,15 +1302,18 @@ export function FinanceiroView() {
                         className="state-layer flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-sm px-2 text-left"
                       >
                         <div className="min-w-0 flex-1">
-                          <p
-                            className={`type-body-large truncate ${
-                              item.pago
-                                ? "text-on-surface-variant line-through"
-                                : "text-on-surface"
-                            }`}
-                          >
-                            {item.titulo}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p
+                              className={`type-body-large truncate ${
+                                item.pago
+                                  ? "text-on-surface-variant line-through"
+                                  : "text-on-surface"
+                              }`}
+                            >
+                              {item.titulo}
+                            </p>
+                            <OrigemBadge item={item} />
+                          </div>
                           <p className="type-body-small truncate text-on-surface-variant tabular-nums">
                             {formatShortBR(item.data)}
                             {item.categoria ? ` · ${item.categoria}` : ""}
@@ -1088,6 +1393,472 @@ export function FinanceiroView() {
         </section>
       )}
 
+      {/* ========================= 3. CONTAS FIXAS ========================= */}
+      {activeTab === "contas-fixas" && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="type-title-large text-on-surface">Contas fixas</h2>
+              <p className="type-body-medium text-on-surface-variant">
+                Entradas e saídas mensais geradas automaticamente nos
+                lançamentos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewContaSheet}
+              className="state-layer type-label-large inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-5 text-on-primary"
+            >
+              <AddIcon size={20} />
+              <span>Nova conta fixa</span>
+            </button>
+          </div>
+
+          {/* Resumo mensal */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Entradas fixas / mês
+              </p>
+              <p className="type-headline-small mt-1 text-primary tabular-nums">
+                <Money value={resumoContasFixas.entradasMensais} />
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Saídas fixas / mês
+              </p>
+              <p className="type-headline-small mt-1 text-on-surface tabular-nums">
+                <Money value={resumoContasFixas.saidasMensais} />
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Saldo fixo mensal
+              </p>
+              <p
+                className={`type-headline-small mt-1 tabular-nums ${
+                  resumoContasFixas.saldoMensal < 0
+                    ? "text-error"
+                    : "text-primary"
+                }`}
+              >
+                <Money value={resumoContasFixas.saldoMensal} signed />
+              </p>
+              <p className="type-body-small mt-1 text-on-surface-variant tabular-nums">
+                {resumoContasFixas.ativas}{" "}
+                {resumoContasFixas.ativas === 1 ? "ativa" : "ativas"}
+                {resumoContasFixas.pausadas > 0
+                  ? ` · ${resumoContasFixas.pausadas} ${
+                      resumoContasFixas.pausadas === 1 ? "pausada" : "pausadas"
+                    }`
+                  : ""}
+              </p>
+            </div>
+          </div>
+
+          {contasFixas.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-low px-6 py-12 text-center">
+              <EventRepeatIcon size={48} className="mb-3 text-outline" />
+              <p className="type-title-medium text-on-surface">
+                Nenhuma conta fixa cadastrada
+              </p>
+              <p className="type-body-medium mt-1 mb-4 text-on-surface-variant">
+                Cadastre aluguel, salário, internet ou assinaturas para gerar os
+                lançamentos todo mês automaticamente.
+              </p>
+              <button
+                type="button"
+                onClick={openNewContaSheet}
+                className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-5 text-on-secondary-container"
+              >
+                Nova conta fixa
+              </button>
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {contasFixas.map((conta) => {
+                const proximo = proximaCompetenciaConta(conta, today);
+                const encerrada =
+                  conta.ativo &&
+                  conta.data_fim !== null &&
+                  conta.data_fim < today;
+
+                return (
+                  <li
+                    key={conta.id}
+                    className={`rounded-lg bg-surface-container-low p-4 ${
+                      !conta.ativo || encerrada ? "opacity-75" : ""
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="type-title-medium truncate text-on-surface">
+                            {conta.titulo}
+                          </p>
+                          <span
+                            className={`type-label-medium inline-flex h-6 items-center rounded-full px-2.5 ${
+                              !conta.ativo
+                                ? "bg-surface-container-highest text-on-surface-variant"
+                                : encerrada
+                                  ? "bg-surface-container-highest text-on-surface-variant"
+                                  : "bg-secondary-container text-on-secondary-container"
+                            }`}
+                          >
+                            {!conta.ativo
+                              ? "Pausada"
+                              : encerrada
+                                ? "Encerrada"
+                                : "Ativa"}
+                          </span>
+                        </div>
+
+                        <p className="type-body-small mt-1 text-on-surface-variant tabular-nums">
+                          Todo dia {conta.dia_vencimento}
+                          {conta.categoria ? ` · ${conta.categoria}` : ""}
+                          {proximo
+                            ? ` · Próximo em ${formatFullBR(proximo)}`
+                            : conta.data_fim
+                              ? ` · Até ${formatFullBR(conta.data_fim)}`
+                              : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 sm:gap-2">
+                        <span
+                          className={`type-title-medium mr-1 tabular-nums ${
+                            conta.tipo === "entrada"
+                              ? "text-primary"
+                              : "text-on-surface"
+                          }`}
+                        >
+                          <Money value={conta.valor} tipo={conta.tipo} />
+                        </span>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={conta.ativo}
+                          aria-label={`${
+                            conta.ativo ? "Pausar" : "Ativar"
+                          } “${conta.titulo}”`}
+                          onClick={() => void toggleContaFixaAtivo(conta)}
+                          className="flex min-h-12 items-center justify-center px-1"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border-2 transition-colors ${
+                              conta.ativo
+                                ? "border-primary bg-primary"
+                                : "border-outline bg-surface-container-highest"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block rounded-full transition-transform ${
+                                conta.ativo
+                                  ? "size-6 translate-x-6 bg-on-primary"
+                                  : "size-4 translate-x-1.5 bg-outline"
+                              }`}
+                            />
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Editar “${conta.titulo}”`}
+                          onClick={() => openEditContaSheet(conta)}
+                          className="state-layer flex size-12 items-center justify-center rounded-full text-on-surface-variant"
+                        >
+                          <EditIcon size={20} />
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Excluir “${conta.titulo}”`}
+                          onClick={() => setDeletingConta(conta)}
+                          className="state-layer flex size-12 items-center justify-center rounded-full text-error"
+                        >
+                          <DeleteIcon size={20} />
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* ======================== 4. FINANCIAMENTOS ======================== */}
+      {activeTab === "financiamentos" && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="type-title-large text-on-surface">
+                Financiamentos
+              </h2>
+              <p className="type-body-medium text-on-surface-variant">
+                Acompanhe financiamentos longos, compras parceladas e quitação
+                antecipada.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewFinSheet}
+              className="state-layer type-label-large inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-5 text-on-primary"
+            >
+              <AddIcon size={20} />
+              <span>Novo financiamento</span>
+            </button>
+          </div>
+
+          {/* Resumo superior */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Total restante a pagar
+              </p>
+              <p className="type-headline-small mt-1 text-on-surface tabular-nums">
+                <Money value={resumoGeralFin.totalRestante} />
+              </p>
+              <p className="type-body-small mt-1 text-on-surface-variant tabular-nums">
+                {resumoGeralFin.ativos}{" "}
+                {resumoGeralFin.ativos === 1
+                  ? "financiamento ativo"
+                  : "financiamentos ativos"}
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Compromisso mensal ativo
+              </p>
+              <p className="type-headline-small mt-1 text-on-surface tabular-nums">
+                <Money value={resumoGeralFin.parcelaMensalAtiva} />
+              </p>
+              <p className="type-body-small mt-1 text-on-surface-variant">
+                Soma das parcelas mensais em andamento
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-surface-container-low p-4">
+              <p className="type-label-medium text-on-surface-variant">
+                Economia em descontos
+              </p>
+              <p
+                className={`type-headline-small mt-1 tabular-nums ${
+                  resumoGeralFin.economiaTotal > 0
+                    ? "text-primary"
+                    : "text-on-surface"
+                }`}
+              >
+                <Money value={resumoGeralFin.economiaTotal} />
+              </p>
+              <p className="type-body-small mt-1 text-on-surface-variant tabular-nums">
+                {resumoGeralFin.quitados}{" "}
+                {resumoGeralFin.quitados === 1 ? "quitado" : "quitados"}
+              </p>
+            </div>
+          </div>
+
+          {financiamentos.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-low px-6 py-12 text-center">
+              <WalletIcon size={48} className="mb-3 text-outline" />
+              <p className="type-title-medium text-on-surface">
+                Nenhum financiamento cadastrado
+              </p>
+              <p className="type-body-medium mt-1 mb-4 text-on-surface-variant">
+                Adicione parcelas de compras ou financiamentos de até 420 meses
+                para acompanhar saldo restante e descontos.
+              </p>
+              <button
+                type="button"
+                onClick={openNewFinSheet}
+                className="state-layer type-label-large inline-flex min-h-12 items-center justify-center rounded-full bg-secondary-container px-5 text-on-secondary-container"
+              >
+                Novo financiamento
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Em andamento */}
+              {financiamentosEmAndamento.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="type-title-small text-on-surface-variant">
+                    Em andamento ({financiamentosEmAndamento.length})
+                  </h3>
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {financiamentosEmAndamento.map(({ fin, resumo }) => {
+                      const ratio =
+                        resumo.totalGeradas > 0
+                          ? Math.min(
+                              1,
+                              resumo.parcelasPagas / resumo.totalGeradas,
+                            )
+                          : 0;
+                      const pct = Math.round(ratio * 100);
+
+                      return (
+                        <button
+                          key={fin.id}
+                          type="button"
+                          onClick={() => setDetailFinId(fin.id)}
+                          className="state-layer flex w-full flex-col justify-between rounded-lg bg-surface-container-low p-4 text-left"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="type-title-medium truncate text-on-surface">
+                                {fin.titulo}
+                              </p>
+                              <p className="type-body-small text-on-surface-variant tabular-nums">
+                                {fin.categoria ?? "Financiamento"} · Todo dia{" "}
+                                {fin.dia_vencimento}
+                              </p>
+                            </div>
+
+                            <div className="shrink-0 text-right tabular-nums">
+                              <p className="type-title-medium text-on-surface">
+                                <Money value={resumo.valorRestante} />
+                              </p>
+                              <p className="type-body-small text-on-surface-variant">
+                                restante
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 space-y-1.5 tabular-nums">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="type-body-small text-on-surface-variant">
+                                {resumo.parcelasPagas} de {resumo.totalGeradas}{" "}
+                                {resumo.parcelasPagas === 1
+                                  ? "paga"
+                                  : "pagas"}
+                              </span>
+                              <span className="type-label-medium text-on-surface-variant">
+                                {pct}%
+                              </span>
+                            </div>
+                            <div className="h-1 w-full overflow-hidden rounded-full bg-surface-container-highest">
+                              <div
+                                className="h-full rounded-full bg-primary"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-2.5 tabular-nums">
+                            <span className="type-body-small text-on-surface-variant">
+                              {resumo.proximaParcela ? (
+                                <>
+                                  Próxima:{" "}
+                                  {formatFullBR(resumo.proximaParcela.data)} ·{" "}
+                                  <Money value={resumo.proximaParcela.valor} />
+                                </>
+                              ) : (
+                                "Sem parcelas pendentes"
+                              )}
+                            </span>
+                            <span className="type-label-medium text-primary">
+                              Ver parcelas
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Seção recolhível Quitados */}
+              {financiamentosQuitados.length > 0 && (
+                <div className="rounded-lg bg-surface-container-low">
+                  <button
+                    type="button"
+                    aria-expanded={quitadosOpen}
+                    onClick={() => setQuitadosOpen((prev) => !prev)}
+                    className="state-layer flex min-h-14 w-full items-center justify-between rounded-lg px-4 text-left"
+                  >
+                    <span className="type-title-small text-on-surface-variant tabular-nums">
+                      Quitados ({financiamentosQuitados.length})
+                    </span>
+                    <ExpandMoreIcon
+                      size={24}
+                      className={`text-on-surface-variant transition-transform ${
+                        quitadosOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {quitadosOpen && (
+                    <ul className="divide-y divide-outline-variant border-t border-outline-variant">
+                      {financiamentosQuitados.map(({ fin, resumo }) => (
+                        <li key={fin.id}>
+                          <button
+                            type="button"
+                            onClick={() => setDetailFinId(fin.id)}
+                            className="state-layer flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="type-body-large truncate text-on-surface">
+                                {fin.titulo}
+                              </p>
+                              <p className="type-body-small text-on-surface-variant tabular-nums">
+                                {fin.quitado_em
+                                  ? `Quitado em ${formatFullBR(fin.quitado_em)}`
+                                  : "Todas as parcelas pagas"}
+                                {resumo.economia > 0 && (
+                                  <>
+                                    {" · "}
+                                    <span className="text-primary">
+                                      Economia <Money value={resumo.economia} />
+                                    </span>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+
+                            <div className="shrink-0 text-right tabular-nums">
+                              <span className="type-label-large block text-on-surface">
+                                <Money value={resumo.valorPago} />
+                              </span>
+                              <span className="type-body-small block text-on-surface-variant">
+                                pago
+                              </span>
+                            </div>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ========================= FOLHAS E DIÁLOGOS ========================= */}
+      {detailFin && (
+        <FinanciamentoDetailSheet
+          key={detailFin.id}
+          financiamento={detailFin}
+          lancamentos={lancamentos}
+          today={today}
+          modalSuspended={sheetOpen || finSheetOpen}
+          onTogglePago={togglePago}
+          onEditParcela={(parcela) => openEditSheet(parcela)}
+          onEditFinanciamento={(fin) => openEditFinSheet(fin)}
+          onQuitar={quitarFinanciamento}
+          onDelete={removeFinanciamento}
+          onClose={() => setDetailFinId(null)}
+        />
+      )}
+
       {sheetOpen && (
         <LancamentoSheet
           key={editingItem?.id ?? "new"}
@@ -1097,6 +1868,35 @@ export function FinanceiroView() {
           onClose={() => {
             setSheetOpen(false);
             setEditingItem(undefined);
+          }}
+        />
+      )}
+
+      {contaSheetOpen && (
+        <ContaFixaSheet
+          key={editingConta?.id ?? "new-conta"}
+          conta={editingConta}
+          defaultDate={today}
+          onSave={handleSaveContaFixa}
+          onToggleAtivo={toggleContaFixaAtivo}
+          onDelete={removeContaFixa}
+          onClose={() => {
+            setContaSheetOpen(false);
+            setEditingConta(undefined);
+          }}
+        />
+      )}
+
+      {finSheetOpen && (
+        <FinanciamentoSheet
+          key={editingFin?.id ?? "new-fin"}
+          financiamento={editingFin}
+          lancamentos={lancamentos}
+          defaultDate={today}
+          onSave={handleSaveFinanciamento}
+          onClose={() => {
+            setFinSheetOpen(false);
+            setEditingFin(undefined);
           }}
         />
       )}
@@ -1117,6 +1917,18 @@ export function FinanceiroView() {
             const targetId = deletingItem.id;
             setDeletingItem(null);
             void removeLancamento(targetId);
+          }}
+        />
+      )}
+
+      {deletingConta && (
+        <ConfirmDeleteContaFixaDialog
+          conta={deletingConta}
+          onCancel={() => setDeletingConta(null)}
+          onConfirm={(removerPendentesFuturos) => {
+            const targetId = deletingConta.id;
+            setDeletingConta(null);
+            void removeContaFixa(targetId, removerPendentesFuturos);
           }}
         />
       )}

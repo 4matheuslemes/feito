@@ -77,6 +77,73 @@ export type FinLancamentoInput = {
 
 export type FinLancamentoEdit = Partial<FinLancamentoInput>;
 
+export type FinContaFixaInput = {
+  titulo: string;
+  tipo: FinTipo;
+  valor: number;
+  categoria?: string | null;
+  dia_vencimento: number;
+  data_inicio: string;
+  data_fim?: string | null;
+  ativo?: boolean;
+};
+
+export type FinContaFixaEdit = Partial<FinContaFixaInput>;
+
+export type FinFinanciamentoInput = {
+  titulo: string;
+  categoria?: string | null;
+  valor_parcela: number;
+  total_parcelas: number;
+  numero_inicial?: number;
+  dia_vencimento: number;
+  data_inicial: string;
+  ativo?: boolean;
+};
+
+export type FinFinanciamentoEdit = Partial<{
+  titulo: string;
+  categoria: string | null;
+  valor_parcela: number;
+  total_parcelas: number;
+  dia_vencimento: number;
+  ativo: boolean;
+}>;
+
+export type FinCompetenciaGerada = {
+  competencia: string;
+  data: string;
+};
+
+export type ResumoContasFixasFin = {
+  ativas: number;
+  pausadas: number;
+  entradasMensais: number;
+  saidasMensais: number;
+  saldoMensal: number;
+};
+
+export type ResumoFinanciamentoFin = {
+  parcelasPagas: number;
+  parcelasPendentes: number;
+  totalGeradas: number;
+  valorPago: number;
+  valorRestante: number;
+  economia: number;
+  quitado: boolean;
+  proximaParcela: FinLancamento | null;
+};
+
+export type ResumoGeralFinanciamentosFin = {
+  ativos: number;
+  quitados: number;
+  totalRestante: number;
+  parcelaMensalAtiva: number;
+  economiaTotal: number;
+};
+
+export const FIN_MAX_PARCELAS = 420;
+
 export type SaldoAcumulado = {
   saldoInicial: number;
   entradasPagas: number;
@@ -544,4 +611,308 @@ export function filtrarLancamentos(
     }
     return true;
   });
+}
+
+/* ----------------------------- Contas fixas ------------------------------ */
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Ajusta o dia de vencimento para meses mais curtos (`mes` de 1 a 12).
+ * Ex.: dia 31 -> 30 em abril, 28 em fevereiro comum, 29 em fevereiro bissexto.
+ */
+export function diaEfetivoFin(ano: number, mes: number, dia: number): number {
+  const ultimoDia = new Date(ano, mes, 0).getDate();
+  const inteiro = Number.isFinite(dia) ? Math.trunc(dia) : 1;
+  return Math.max(1, Math.min(inteiro, ultimoDia));
+}
+
+/**
+ * Gera todas as competências (`YYYY-MM`) e datas de vencimento (`YYYY-MM-DD`) de uma
+ * conta fixa dentro da janela inclusiva `[ymInicio, ymFim]`, respeitando `ativo`,
+ * `data_inicio` e `data_fim` (ambas inclusivas).
+ */
+export function competenciasParaGerar(
+  conta: Pick<FinContaFixa, "ativo" | "dia_vencimento" | "data_inicio" | "data_fim">,
+  ymInicio: string,
+  ymFim: string,
+): FinCompetenciaGerada[] {
+  if (!conta.ativo || !ymInicio || !ymFim || ymInicio > ymFim) {
+    return [];
+  }
+
+  const resultado: FinCompetenciaGerada[] = [];
+  let cursor = ymInicio;
+  let guard = 0;
+
+  while (cursor <= ymFim && guard < 1200) {
+    const ano = Number(cursor.slice(0, 4));
+    const mes = Number(cursor.slice(5, 7));
+    if (!Number.isFinite(ano) || !Number.isFinite(mes) || mes < 1 || mes > 12) {
+      break;
+    }
+
+    const dia = diaEfetivoFin(ano, mes, conta.dia_vencimento);
+    const data = `${ano}-${pad2(mes)}-${pad2(dia)}`;
+
+    const depoisDoInicio = !conta.data_inicio || data >= conta.data_inicio;
+    const antesDoFim = !conta.data_fim || data <= conta.data_fim;
+
+    if (depoisDoInicio && antesDoFim) {
+      resultado.push({ competencia: cursor, data });
+    }
+
+    cursor = addMonthsFinYM(cursor, 1);
+    guard += 1;
+  }
+
+  return resultado;
+}
+
+/**
+ * Calcula a próxima data de vencimento (`YYYY-MM-DD`) de uma conta fixa a partir de `todayISO`.
+ * Retorna `null` se a conta estiver pausada ou encerrada antes de `todayISO`.
+ */
+export function proximaCompetenciaConta(
+  conta: Pick<FinContaFixa, "ativo" | "dia_vencimento" | "data_inicio" | "data_fim">,
+  todayISO: string,
+): string | null {
+  if (!conta.ativo || !todayISO) return null;
+  const baseISO =
+    conta.data_inicio && conta.data_inicio > todayISO
+      ? conta.data_inicio
+      : todayISO;
+  if (conta.data_fim && conta.data_fim < baseISO) return null;
+
+  const ymBase = baseISO.slice(0, 7);
+  const candidatas = competenciasParaGerar(
+    conta,
+    ymBase,
+    addMonthsFinYM(ymBase, 1),
+  );
+  const proxima = candidatas.find((item) => item.data >= baseISO);
+  return proxima?.data ?? null;
+}
+
+/** Soma mensal das contas fixas ativas (entradas, saídas e saldo líquido mensal). */
+export function resumoContasFixasFin(
+  contasFixas: readonly FinContaFixa[],
+): ResumoContasFixasFin {
+  let ativas = 0;
+  let pausadas = 0;
+  let entradasMensais = 0;
+  let saidasMensais = 0;
+
+  for (const conta of contasFixas) {
+    if (!conta.ativo) {
+      pausadas += 1;
+      continue;
+    }
+    ativas += 1;
+    const valor = roundMoney(conta.valor);
+    if (conta.tipo === "entrada") {
+      entradasMensais = roundMoney(entradasMensais + valor);
+    } else {
+      saidasMensais = roundMoney(saidasMensais + valor);
+    }
+  }
+
+  return {
+    ativas,
+    pausadas,
+    entradasMensais,
+    saidasMensais,
+    saldoMensal: roundMoney(entradasMensais - saidasMensais),
+  };
+}
+
+/* --------------------- Financiamentos e parcelamentos -------------------- */
+
+/** Título padrão da parcela: `"Título (N/total)"`. */
+export function tituloParcelaFin(
+  titulo: string,
+  numero: number,
+  total: number,
+): string {
+  return `${titulo.trim()} (${numero}/${total})`;
+}
+
+/** Data ajustada por `diaEfetivoFin` da parcela `numero` a partir do mês de `data_inicial`. */
+export function dataParcelaFin(
+  fin: Pick<FinFinanciamento, "data_inicial" | "numero_inicial" | "dia_vencimento">,
+  numero: number,
+  diaOverride?: number,
+): string {
+  const ymInicial = fin.data_inicial.slice(0, 7);
+  const offset = numero - fin.numero_inicial;
+  const ym = addMonthsFinYM(ymInicial, offset);
+  const ano = Number(ym.slice(0, 4));
+  const mes = Number(ym.slice(5, 7));
+  const dia = diaEfetivoFin(ano, mes, diaOverride ?? fin.dia_vencimento);
+  return `${ano}-${pad2(mes)}-${pad2(dia)}`;
+}
+
+/**
+ * Gera os lançamentos das parcelas de `numero_inicial` até `total_parcelas` (limite `1..420`).
+ */
+export function gerarParcelasFin(
+  fin: Pick<
+    FinFinanciamento,
+    | "id"
+    | "titulo"
+    | "categoria"
+    | "valor_parcela"
+    | "total_parcelas"
+    | "numero_inicial"
+    | "dia_vencimento"
+    | "data_inicial"
+  >,
+): FinLancamentoInput[] {
+  const total = Math.max(
+    1,
+    Math.min(FIN_MAX_PARCELAS, Math.trunc(fin.total_parcelas)),
+  );
+  const inicio = Math.max(1, Math.min(total, Math.trunc(fin.numero_inicial)));
+  const valor = roundMoney(fin.valor_parcela);
+  const categoria = fin.categoria?.trim() || "Financiamento";
+
+  const parcelas: FinLancamentoInput[] = [];
+  for (let n = inicio; n <= total; n += 1) {
+    parcelas.push({
+      titulo: tituloParcelaFin(fin.titulo, n, total),
+      tipo: "saida",
+      valor,
+      data: dataParcelaFin(
+        {
+          data_inicial: fin.data_inicial,
+          numero_inicial: inicio,
+          dia_vencimento: fin.dia_vencimento,
+        },
+        n,
+      ),
+      pago: false,
+      pago_em: null,
+      valor_pago: null,
+      categoria,
+      observacao: null,
+      competencia: null,
+      conta_fixa_id: null,
+      financiamento_id: fin.id,
+      parcela_numero: n,
+    });
+  }
+
+  return parcelas;
+}
+
+/** Menor `total_parcelas` válido na edição: `max(1, numero_inicial, maiorParcelaPaga)`. */
+export function totalMinimoFinanciamento(
+  fin: Pick<FinFinanciamento, "id" | "numero_inicial">,
+  lancamentos: readonly FinLancamento[],
+): number {
+  let maiorPaga = 0;
+  for (const item of lancamentos) {
+    if (
+      item.financiamento_id === fin.id &&
+      item.pago &&
+      item.parcela_numero !== null &&
+      item.parcela_numero > maiorPaga
+    ) {
+      maiorPaga = item.parcela_numero;
+    }
+  }
+  return Math.max(1, Math.trunc(fin.numero_inicial), maiorPaga);
+}
+
+/**
+ * Resume um financiamento/parcelamento a partir dos lançamentos vinculados a ele.
+ */
+export function resumoFinanciamento(
+  fin: FinFinanciamento,
+  lancamentos: readonly FinLancamento[],
+): ResumoFinanciamentoFin {
+  const vinculados = lancamentos.filter(
+    (item) => item.financiamento_id === fin.id,
+  );
+  const pagas = vinculados.filter((item) => item.pago);
+  const pendentes = vinculados.filter((item) => !item.pago);
+
+  let valorPago = 0;
+  let economia = 0;
+  for (const item of pagas) {
+    const efetivo = valorEfetivoFin(item);
+    valorPago = roundMoney(valorPago + efetivo);
+    if (item.tipo === "saida" && efetivo < item.valor) {
+      economia = roundMoney(economia + (item.valor - efetivo));
+    }
+  }
+
+  const quitadoPorCampo = fin.quitado_em !== null;
+  const todasPagas = vinculados.length > 0 && pendentes.length === 0;
+  const quitado = quitadoPorCampo || todasPagas;
+
+  let valorRestante = 0;
+  let proximaParcela: FinLancamento | null = null;
+
+  if (!quitado) {
+    const pendentesOrdenadas = [...pendentes].sort((a, b) => {
+      if (a.data !== b.data) return a.data < b.data ? -1 : 1;
+      const na = a.parcela_numero ?? Number.MAX_SAFE_INTEGER;
+      const nb = b.parcela_numero ?? Number.MAX_SAFE_INTEGER;
+      if (na !== nb) return na - nb;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+    for (const item of pendentesOrdenadas) {
+      valorRestante = roundMoney(valorRestante + roundMoney(item.valor));
+    }
+    proximaParcela = pendentesOrdenadas[0] ?? null;
+  }
+
+  return {
+    parcelasPagas: pagas.length,
+    parcelasPendentes: quitado ? 0 : pendentes.length,
+    totalGeradas: vinculados.length,
+    valorPago,
+    valorRestante,
+    economia,
+    quitado,
+    proximaParcela,
+  };
+}
+
+/** Resume todos os financiamentos/parcelamentos do usuário. */
+export function resumoGeralFinanciamentos(
+  financiamentos: readonly FinFinanciamento[],
+  lancamentos: readonly FinLancamento[],
+): ResumoGeralFinanciamentosFin {
+  let ativos = 0;
+  let quitados = 0;
+  let totalRestante = 0;
+  let parcelaMensalAtiva = 0;
+  let economiaTotal = 0;
+
+  for (const fin of financiamentos) {
+    const resumo = resumoFinanciamento(fin, lancamentos);
+    economiaTotal = roundMoney(economiaTotal + resumo.economia);
+
+    if (resumo.quitado) {
+      quitados += 1;
+    } else if (fin.ativo) {
+      ativos += 1;
+      totalRestante = roundMoney(totalRestante + resumo.valorRestante);
+      parcelaMensalAtiva = roundMoney(
+        parcelaMensalAtiva + roundMoney(fin.valor_parcela),
+      );
+    }
+  }
+
+  return {
+    ativos,
+    quitados,
+    totalRestante,
+    parcelaMensalAtiva,
+    economiaTotal,
+  };
 }

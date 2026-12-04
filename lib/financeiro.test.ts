@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
   addMonthsFinYM,
+  competenciasParaGerar,
+  diaEfetivoFin,
   filtrarLancamentos,
   formatMonthYearFinBR,
   gastosPorCategoria,
+  gerarParcelasFin,
   mapFinConfigRow,
   mapFinContaFixaRow,
   mapFinFinanciamentoRow,
   mapFinLancamentoRow,
   mesDoLancamento,
+  proximaCompetenciaConta,
+  resumoContasFixasFin,
+  resumoFinanciamento,
+  resumoGeralFinanciamentos,
   resumoMesFin,
   saldoAcumuladoAte,
   serieUltimosMeses,
+  totalMinimoFinanciamento,
   valorEfetivoFin,
+  type FinContaFixa,
+  type FinFinanciamento,
   type FinLancamento,
 } from "@/lib/financeiro";
 
@@ -475,5 +485,356 @@ describe("lib/financeiro", () => {
     expect(addMonthsFinYM("2026-01", -1)).toBe("2025-12");
     expect(addMonthsFinYM("2026-02", -5)).toBe("2025-09");
     expect(formatMonthYearFinBR("2026-12")).toBe("Dezembro de 2026");
+  });
+
+  it("diaEfetivoFin ajusta fevereiro bissexto/comum e meses de 30 dias", () => {
+    expect(diaEfetivoFin(2024, 2, 31)).toBe(29);
+    expect(diaEfetivoFin(2024, 2, 30)).toBe(29);
+    expect(diaEfetivoFin(2026, 2, 31)).toBe(28);
+    expect(diaEfetivoFin(2026, 4, 31)).toBe(30);
+    expect(diaEfetivoFin(2026, 6, 31)).toBe(30);
+    expect(diaEfetivoFin(2026, 12, 31)).toBe(31);
+    expect(diaEfetivoFin(2026, 5, 0)).toBe(1);
+  });
+
+  it("competenciasParaGerar respeita ativo, data_inicio, data_fim e ajuste de dia", () => {
+    const contaBase: FinContaFixa = {
+      id: "cf-1",
+      titulo: "Aluguel",
+      tipo: "saida",
+      valor: 1800,
+      categoria: "Moradia",
+      dia_vencimento: 31,
+      data_inicio: "2026-01-15",
+      data_fim: "2026-04-30",
+      ativo: true,
+    };
+
+    expect(competenciasParaGerar(contaBase, "2025-12", "2026-05")).toEqual([
+      { competencia: "2026-01", data: "2026-01-31" },
+      { competencia: "2026-02", data: "2026-02-28" },
+      { competencia: "2026-03", data: "2026-03-31" },
+      { competencia: "2026-04", data: "2026-04-30" },
+    ]);
+
+    // Conta pausada não gera nada
+    expect(
+      competenciasParaGerar({ ...contaBase, ativo: false }, "2026-01", "2026-04"),
+    ).toEqual([]);
+
+    // Se data_inicio for depois do dia de vencimento naquele mês, pula o mês inicial
+    expect(
+      competenciasParaGerar(
+        {
+          ...contaBase,
+          dia_vencimento: 5,
+          data_inicio: "2026-01-10",
+          data_fim: "2026-03-04",
+        },
+        "2026-01",
+        "2026-03",
+      ),
+    ).toEqual([{ competencia: "2026-02", data: "2026-02-05" }]);
+  });
+
+  it("proximaCompetenciaConta calcula o próximo vencimento e resumoContasFixasFin soma ativas", () => {
+    const aluguel: FinContaFixa = {
+      id: "cf-1",
+      titulo: "Aluguel",
+      tipo: "saida",
+      valor: 2000,
+      categoria: "Moradia",
+      dia_vencimento: 10,
+      data_inicio: "2026-01-01",
+      data_fim: null,
+      ativo: true,
+    };
+    const salario: FinContaFixa = {
+      id: "cf-2",
+      titulo: "Salário",
+      tipo: "entrada",
+      valor: 6500,
+      categoria: "Salário",
+      dia_vencimento: 5,
+      data_inicio: "2026-01-01",
+      data_fim: null,
+      ativo: true,
+    };
+    const academiaPausada: FinContaFixa = {
+      id: "cf-3",
+      titulo: "Academia",
+      tipo: "saida",
+      valor: 150,
+      categoria: "Saúde",
+      dia_vencimento: 15,
+      data_inicio: "2026-01-01",
+      data_fim: null,
+      ativo: false,
+    };
+
+    expect(proximaCompetenciaConta(aluguel, "2026-12-04")).toBe("2026-12-10");
+    expect(proximaCompetenciaConta(aluguel, "2026-12-10")).toBe("2026-12-10");
+    expect(proximaCompetenciaConta(aluguel, "2026-12-11")).toBe("2027-01-10");
+    expect(proximaCompetenciaConta(academiaPausada, "2026-12-04")).toBeNull();
+    expect(
+      proximaCompetenciaConta(
+        { ...aluguel, data_fim: "2026-11-30" },
+        "2026-12-04",
+      ),
+    ).toBeNull();
+
+    expect(resumoContasFixasFin([aluguel, salario, academiaPausada])).toEqual({
+      ativas: 2,
+      pausadas: 1,
+      entradasMensais: 6500,
+      saidasMensais: 2000,
+      saldoMensal: 4500,
+    });
+  });
+
+  it("gerarParcelasFin suporta numero_inicial > 1, categoria padrão e financiamento longo de 360 parcelas", () => {
+    const finParcial: FinFinanciamento = {
+      id: "fin-1",
+      titulo: "Carro",
+      categoria: null,
+      valor_parcela: 1250.5,
+      total_parcelas: 6,
+      numero_inicial: 4,
+      dia_vencimento: 31,
+      data_inicial: "2026-01-31",
+      ativo: true,
+      quitado_em: null,
+      valor_quitacao: null,
+    };
+
+    const geradas = gerarParcelasFin(finParcial);
+    expect(geradas).toHaveLength(3);
+    expect(geradas).toEqual([
+      {
+        titulo: "Carro (4/6)",
+        tipo: "saida",
+        valor: 1250.5,
+        data: "2026-01-31",
+        pago: false,
+        pago_em: null,
+        valor_pago: null,
+        categoria: "Financiamento",
+        observacao: null,
+        competencia: null,
+        conta_fixa_id: null,
+        financiamento_id: "fin-1",
+        parcela_numero: 4,
+      },
+      {
+        titulo: "Carro (5/6)",
+        tipo: "saida",
+        valor: 1250.5,
+        data: "2026-02-28",
+        pago: false,
+        pago_em: null,
+        valor_pago: null,
+        categoria: "Financiamento",
+        observacao: null,
+        competencia: null,
+        conta_fixa_id: null,
+        financiamento_id: "fin-1",
+        parcela_numero: 5,
+      },
+      {
+        titulo: "Carro (6/6)",
+        tipo: "saida",
+        valor: 1250.5,
+        data: "2026-03-31",
+        pago: false,
+        pago_em: null,
+        valor_pago: null,
+        categoria: "Financiamento",
+        observacao: null,
+        competencia: null,
+        conta_fixa_id: null,
+        financiamento_id: "fin-1",
+        parcela_numero: 6,
+      },
+    ]);
+
+    const imovel: FinFinanciamento = {
+      id: "fin-360",
+      titulo: "Apartamento",
+      categoria: "Moradia",
+      valor_parcela: 2450,
+      total_parcelas: 360,
+      numero_inicial: 1,
+      dia_vencimento: 15,
+      data_inicial: "2026-01-15",
+      ativo: true,
+      quitado_em: null,
+      valor_quitacao: null,
+    };
+
+    const parcelas360 = gerarParcelasFin(imovel);
+    expect(parcelas360).toHaveLength(360);
+    expect(parcelas360[0]).toMatchObject({
+      titulo: "Apartamento (1/360)",
+      data: "2026-01-15",
+      categoria: "Moradia",
+      parcela_numero: 1,
+    });
+    expect(parcelas360[359]).toMatchObject({
+      titulo: "Apartamento (360/360)",
+      data: "2055-12-15",
+      categoria: "Moradia",
+      parcela_numero: 360,
+    });
+  });
+
+  it("resumoFinanciamento cobre aberto com parcela editada manualmente e quitado com desconto", () => {
+    const finAberto: FinFinanciamento = {
+      id: "fin-a",
+      titulo: "Notebook",
+      categoria: "Financiamento",
+      valor_parcela: 500,
+      total_parcelas: 4,
+      numero_inicial: 1,
+      dia_vencimento: 10,
+      data_inicial: "2026-10-10",
+      ativo: true,
+      quitado_em: null,
+      valor_quitacao: null,
+    };
+
+    const lancamentosAberto: FinLancamento[] = [
+      makeLancamento({
+        id: "p1",
+        titulo: "Notebook (1/4)",
+        data: "2026-10-10",
+        valor: 500,
+        pago: true,
+        valor_pago: 480,
+        pago_em: "2026-10-08",
+        financiamento_id: "fin-a",
+        parcela_numero: 1,
+        competencia: null,
+      }),
+      makeLancamento({
+        id: "p2",
+        titulo: "Notebook (2/4)",
+        data: "2026-11-10",
+        valor: 525.5, // Editada manualmente
+        pago: false,
+        financiamento_id: "fin-a",
+        parcela_numero: 2,
+        competencia: null,
+      }),
+      makeLancamento({
+        id: "p3",
+        titulo: "Notebook (3/4)",
+        data: "2026-12-10",
+        valor: 500,
+        pago: false,
+        financiamento_id: "fin-a",
+        parcela_numero: 3,
+        competencia: null,
+      }),
+      makeLancamento({
+        id: "p4",
+        titulo: "Notebook (4/4)",
+        data: "2027-01-10",
+        valor: 500,
+        pago: false,
+        financiamento_id: "fin-a",
+        parcela_numero: 4,
+        competencia: null,
+      }),
+    ];
+
+    expect(resumoFinanciamento(finAberto, lancamentosAberto)).toEqual({
+      parcelasPagas: 1,
+      parcelasPendentes: 3,
+      totalGeradas: 4,
+      valorPago: 480,
+      valorRestante: 1525.5,
+      economia: 20,
+      quitado: false,
+      proximaParcela: lancamentosAberto[1],
+    });
+    expect(totalMinimoFinanciamento(finAberto, lancamentosAberto)).toBe(1);
+
+    // Financiamento quitado antecipadamente com desconto (espelho do RPC fin_quitar_financiamento)
+    const finQuitado: FinFinanciamento = {
+      id: "fin-q",
+      titulo: "Moto",
+      categoria: "Transporte",
+      valor_parcela: 800,
+      total_parcelas: 12,
+      numero_inicial: 1,
+      dia_vencimento: 20,
+      data_inicial: "2026-01-20",
+      ativo: false,
+      quitado_em: "2026-03-15",
+      valor_quitacao: 6800,
+    };
+
+    const lancamentosQuitado: FinLancamento[] = [
+      makeLancamento({
+        id: "q1",
+        titulo: "Moto (1/12)",
+        data: "2026-01-20",
+        valor: 800,
+        pago: true,
+        valor_pago: 800,
+        pago_em: "2026-01-20",
+        financiamento_id: "fin-q",
+        parcela_numero: 1,
+        competencia: null,
+      }),
+      makeLancamento({
+        id: "q2",
+        titulo: "Moto (2/12)",
+        data: "2026-02-20",
+        valor: 800,
+        pago: true,
+        valor_pago: 800,
+        pago_em: "2026-02-20",
+        financiamento_id: "fin-q",
+        parcela_numero: 2,
+        competencia: null,
+      }),
+      makeLancamento({
+        id: "q3",
+        titulo: "Moto (quitação)",
+        data: "2026-03-15",
+        valor: 8000, // soma das 10 parcelas pendentes
+        pago: true,
+        valor_pago: 6800,
+        pago_em: "2026-03-15",
+        financiamento_id: "fin-q",
+        parcela_numero: 3,
+        competencia: null,
+      }),
+    ];
+
+    expect(resumoFinanciamento(finQuitado, lancamentosQuitado)).toEqual({
+      parcelasPagas: 3,
+      parcelasPendentes: 0,
+      totalGeradas: 3,
+      valorPago: 8400,
+      valorRestante: 0,
+      economia: 1200,
+      quitado: true,
+      proximaParcela: null,
+    });
+
+    expect(
+      resumoGeralFinanciamentos(
+        [finAberto, finQuitado],
+        [...lancamentosAberto, ...lancamentosQuitado],
+      ),
+    ).toEqual({
+      ativos: 1,
+      quitados: 1,
+      totalRestante: 1525.5,
+      parcelaMensalAtiva: 500,
+      economiaTotal: 1220,
+    });
   });
 });

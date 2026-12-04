@@ -22,7 +22,6 @@ import {
 } from "@/components/icons";
 import { usePrivacy } from "@/components/privacy-provider";
 import { PushSettings } from "@/components/push-settings";
-import { TagIcon } from "@/components/tag-icons";
 import { createClient } from "@/lib/supabase/client";
 
 function KeyIcon() {
@@ -57,11 +56,10 @@ function FinanceiroHeaderButton() {
       prefetch
       aria-label="Financeiro"
       aria-current={isFinanceiro ? "page" : undefined}
-      className={`state-layer flex size-12 items-center justify-center rounded-full ${
-        isFinanceiro
-          ? "bg-secondary-container text-on-secondary-container"
-          : "text-on-surface-variant"
-      }`}
+      className={`state-layer flex size-12 items-center justify-center rounded-full ${isFinanceiro
+        ? "bg-secondary-container text-on-secondary-container"
+        : "text-on-surface-variant"
+        }`}
     >
       <WalletIcon size={24} />
     </Link>
@@ -248,44 +246,6 @@ export function AppHeader() {
                   className="text-on-surface-variant"
                 />
                 <span className="type-body-large">Hábitos</span>
-              </Link>
-
-              <Link
-                href="/contas"
-                onClick={() => setOpen(false)}
-                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
-              >
-                <EventRepeatIcon
-                  size={24}
-                  className="text-on-surface-variant"
-                />
-                <span className="type-body-large">Contas mensais</span>
-              </Link>
-
-              <Link
-                href="/parcelamentos"
-                onClick={() => setOpen(false)}
-                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
-              >
-                <TagIcon
-                  name="payments"
-                  size={24}
-                  className="text-on-surface-variant"
-                />
-                <span className="type-body-large">Dívidas e parcelamentos</span>
-              </Link>
-
-              <Link
-                href="/gastos"
-                onClick={() => setOpen(false)}
-                className="state-layer flex h-14 w-full items-center gap-4 px-6 text-left text-on-surface"
-              >
-                <TagIcon
-                  name="receipt_long"
-                  size={24}
-                  className="text-on-surface-variant"
-                />
-                <span className="type-body-large">Gastos</span>
               </Link>
 
               <Link

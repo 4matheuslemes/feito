@@ -106,7 +106,10 @@ export function LancamentoSheet({
       data,
       categoria: trimmedCat === "" ? null : trimmedCat,
       observacao: trimmedObs === "" ? null : trimmedObs,
-      competencia: data.slice(0, 7),
+      competencia:
+        lancamento?.conta_fixa_id || lancamento?.financiamento_id
+          ? lancamento.competencia
+          : data.slice(0, 7),
       pago,
       pago_em: pago ? (lancamento?.pago_em ?? defaultDate) : null,
       valor_pago: resolvedValorPago,
